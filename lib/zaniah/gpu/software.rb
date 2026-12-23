@@ -57,6 +57,8 @@ module Zaniah
         color, secondary = values[4, 4], values[8, 4]
         radii, border_color, borders = values[12, 4], values[16, 4], values[20, 4]
         gradient = values[24, 7]
+        # Every element emits a quad, even without a background.
+        return if color[3] <= 0 && gradient[0].zero? && borders.all?(&:zero?)
         matrix = pixel_transform(values[32, 6])
         bounds = transformed_bounds(x, y, width, height, matrix).intersect(clip)
         if matrix.b.zero? && matrix.c.zero? && borders.all?(&:zero?) && color[3] == 1 &&
@@ -192,20 +194,35 @@ module Zaniah
         left, right = [bounds.x.floor, 0].max, [bounds.right.ceil, @width].min
         limit = [content_width, content_height].min / 2.0
         red, green, blue, alpha = color
-        # Pixels along a straight edge share one distance, so keep the last coverage.
-        distance = coverage = nil
+        return if left >= right
+        # The rows above and below the center of an upright shadow mirror each other. Compute their coverage once,
+        # and copy the blended pixels when the rows also had the same background.
+        upright = b.zero? && c.zero?
+        rows = {}
         (top...bottom).each do |pixel_y|
-          (left...right).each do |pixel_x|
-            point_x, point_y = pixel_x + 0.5, pixel_y + 0.5
-            local_x, local_y = a * point_x + c * point_y + tx - origin_x, b * point_x + d * point_y + ty - origin_y
-            radius = local_y < content_height / 2.0 ? (local_x < content_width / 2.0 ? radii[0] : radii[1]) : (local_x < content_width / 2.0 ? radii[3] : radii[2])
-            radius = radius.clamp(0, limit)
-            qx = (local_x - content_width / 2.0).abs - content_width / 2.0 + radius
-            qy = (local_y - content_height / 2.0).abs - content_height / 2.0 + radius
-            previous, distance = distance, Math.hypot(qx > 0 ? qx : 0, qy > 0 ? qy : 0) + [qx > qy ? qx : qy, 0].min - radius
-            coverage = shadow_coverage(distance, blur, spread, inset) unless distance == previous
-            blend(pixel_x, pixel_y, red, green, blue, alpha * coverage) if coverage.positive?
+          center_y = d * (pixel_y + 0.5) + ty - origin_y - content_height / 2.0
+          key = upright ? [center_y.abs, center_y.negative? ? radii[0, 2] : radii[2, 2].reverse] : pixel_y
+          offset, bytes = (pixel_y * @width + left) * 4, (right - left) * 4
+          background = @pixels.byteslice(offset, bytes)
+          coverages, before, after = rows[key]
+          next @pixels[offset, bytes] = after if after && background == before
+
+          coverages ||= begin
+            # Pixels along a straight edge share one distance, so keep the last coverage.
+            distance = coverage = nil
+            (left...right).map do |pixel_x|
+              point_x, point_y = pixel_x + 0.5, pixel_y + 0.5
+              local_x, local_y = a * point_x + c * point_y + tx - origin_x, b * point_x + d * point_y + ty - origin_y
+              radius = local_y < content_height / 2.0 ? (local_x < content_width / 2.0 ? radii[0] : radii[1]) : (local_x < content_width / 2.0 ? radii[3] : radii[2])
+              radius = radius.clamp(0, limit)
+              qx = (local_x - content_width / 2.0).abs - content_width / 2.0 + radius
+              qy = (local_y - content_height / 2.0).abs - content_height / 2.0 + radius
+              previous, distance = distance, Math.hypot(qx > 0 ? qx : 0, qy > 0 ? qy : 0) + [qx > qy ? qx : qy, 0].min - radius
+              distance == previous ? coverage : coverage = shadow_coverage(distance, blur, spread, inset)
+            end
           end
+          coverages.each_with_index { |value, index| blend(left + index, pixel_y, red, green, blue, alpha * value) if value.positive? }
+          rows[key] = [coverages, background, @pixels.byteslice(offset, bytes)] if upright
         end
       end
 
