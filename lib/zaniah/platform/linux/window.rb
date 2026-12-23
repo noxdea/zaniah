@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
-require "fiddle/import"
 require "uri"
 require "open3"
 require_relative "../../ffi/library"
+require "fiddle/import"
 require_relative "../../gpu/open_gl"
 require_relative "appearance_aware"
 require_relative "displays"

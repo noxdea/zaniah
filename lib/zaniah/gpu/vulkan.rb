@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-require "fiddle/import"
 require_relative "../ffi/library"
+require "fiddle/import"
 require_relative "instance_packing"
 
 module Zaniah

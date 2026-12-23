@@ -16,6 +16,7 @@
 - Select by line with Shift+Up and Shift+Down in `Text`, `TextArea`, `RichText`, and `CodeEditor`, and collapse a selection to its edge with Left and Right.
 - Keep the `CodeEditor` caret in view during keyboard movement and line insertion, stop vertical movement and undo from splitting characters, and keep the clipboard when cutting without a selection.
 - Fix a crash on macOS after a file watcher is garbage collected without being closed, and stop its event stream.
+- Explain how to install the `fiddle` gem when native windows, displays, or file watching need it and it is missing.
 
 ## 0.12.4 — 2026-10-02
 

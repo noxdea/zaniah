@@ -70,6 +70,7 @@ bundle install
 
 - CRuby 3.1 or later
 - YJIT recommended
+- `gem "fiddle"` in your Gemfile on Ruby 4.0 or later, for native windows, displays, and file watching
 
 ## Quick Start
 

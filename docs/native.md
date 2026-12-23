@@ -33,9 +33,10 @@ It accepts the same `Scene` instance layout as Metal, OpenGL, and Software and
 supports capture through `pixels` or `write_png`.
 
 Native backends require Ruby's Fiddle library and the platform graphics
-libraries. Fiddle is not a default gem on Ruby 4, so applications using native
-windows must install it. Linux file dialogs and URL opening use `zenity` and
-`xdg-open` when available.
+libraries. Fiddle is not a default gem on Ruby 4, so applications that use native
+windows, `Platform.displays`, `Platform.watch`, hot reload, or native font
+rasterizers must add `gem "fiddle"` to their Gemfile. Linux file dialogs and URL
+opening use `zenity` and `xdg-open` when available.
 
 Native windows support input and IME events, resizing, display scale, clipboard,
 file drops, fullscreen, cursors, URL opening, file dialogs, appearance changes,

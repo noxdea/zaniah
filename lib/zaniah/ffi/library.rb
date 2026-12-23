@@ -1,6 +1,12 @@
 # frozen_string_literal: true
 
-require "fiddle"
+begin
+  require "fiddle"
+rescue LoadError => error
+  raise unless error.path == "fiddle"
+  raise LoadError, "Zaniah needs the fiddle gem for native windows, displays, native fonts, and file watching. " \
+    "It is not a default gem since Ruby 4.0: add `gem \"fiddle\"` to your Gemfile, or run `gem install fiddle`."
+end
 
 module Zaniah
   module FFI
