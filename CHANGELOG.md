@@ -10,6 +10,7 @@
 - Render headless frames about six times as fast with identical pixels.
 - Fix SVG paths that continue after a closepath, zero-length round dashes, coarse curves in enlarged strokes, and `gradientTransform` on bounding-box gradients.
 - Support SVG gradient focal points, `reflect` and `repeat` spreads, gradient inheritance through `href`, and every CSS color name, and paint gradients more than twice as fast.
+- Wrap long text about four to six times as fast, and re-wrap edited English paragraphs over 100 times as fast.
 
 ## 0.12.4 — 2026-10-02
 

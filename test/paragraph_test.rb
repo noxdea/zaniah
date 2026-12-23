@@ -48,4 +48,22 @@ class ParagraphTest < Minitest::Test
     lines = paragraph("a\n\nb", width: 10).lines
     assert_equal ["a", "", "b"], lines.map { |line| line.layout.text }
   end
+
+  def test_line_fitting_matches_growing_each_line_by_one_cluster
+    widths = {"i" => 2, "W" => 11, " " => 3}
+    # "fi" joins into something narrower than its parts, so width is not monotonic.
+    width = ->(value) { value.each_char.sum { |char| widths.fetch(char, 6) } - 9 * value.scan("fi").length }
+    text = "Wiggly fifi waffle iii WWW fin " * 6
+    [1, 5, 13, 40, 90, 400].each do |limit|
+      calls = 0
+      breaker = Zaniah::TextSystem::LineBreaker.new(text, wrap: :anywhere)
+      ranges = breaker.ranges_with_offsets(limit) { |value, _, _| calls += 1; width.call(value) }
+      ranges.each do |range|
+        grown = range.begin + 1
+        grown += 1 while grown < text.length && width.call(text[range.begin..grown]) <= limit
+        assert_equal grown, range.end, "limit #{limit}"
+      end
+      assert_operator calls, :<, text.length / 2 if limit == 400
+    end
+  end
 end

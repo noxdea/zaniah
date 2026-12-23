@@ -55,23 +55,43 @@ module Zaniah
         end
         bytes, total = [0], 0
         clusters.each { |cluster| bytes << (total += cluster.bytesize) }
-        ranges, first = [], 0
+        ranges, first, guess = [], 0, 16
         while first < clusters.length
-          fit, last_word, index = first, nil, first
-          while index < clusters.length
-            candidate = segment.byteslice(bytes[first]...bytes[index + 1])
-            break if index > first && measure.call(candidate, base + bytes[first], base + bytes[index + 1]) > width
-            fit = index + 1
-            last_word = fit if break_after?(clusters[index])
-            index += 1
+          fit = fitting_end(first, clusters.length, guess) do |finish|
+            candidate = segment.byteslice(bytes[first]...bytes[finish])
+            measure.call(candidate, base + bytes[first], base + bytes[finish]) <= width
           end
-          fit = first + 1 if fit == first
-          cut = fit == clusters.length ? fit : @wrap == :word && last_word && last_word > first ? last_word : fit
+          guess = fit - first
+          last_word = fit
+          last_word -= 1 until last_word == first || break_after?(clusters[last_word - 1])
+          cut = fit == clusters.length ? fit : @wrap == :word && last_word > first ? last_word : fit
           cut = Kinsoku.adjust(clusters, first, cut, @kinsoku) if cut < clusters.length
           ranges << (base + bytes[first]...base + bytes[cut])
           first = cut
         end
         ranges
+      end
+
+      # Exclusive end of the longest run from first that fits; one cluster always does.
+      # Each probe shapes a whole candidate line, so search outward from the previous
+      # line's length instead of growing the line one cluster at a time.
+      def fitting_end(first, count, guess)
+        low, high, probe, step = first + 1, count + 1, first + guess, 1
+        while high - low > 1
+          probe = probe.clamp(low + 1, high - 1)
+          if yield(probe)
+            low = probe
+            probe += step
+          else
+            high = probe
+            probe -= step
+          end
+          step *= 2
+          probe = (low + high) / 2 unless probe > low && probe < high
+        end
+        # Joining and kerning can narrow a line as it grows, so honor the first overflow.
+        ([first + 2, low - 4].max...low).each { |finish| return finish - 1 unless yield(finish) }
+        low
       end
 
       def break_after?(cluster) = cluster.match?(/\s|[-‐‑‒–—\/]|[\p{Han}\p{Hiragana}\p{Katakana}]/)
