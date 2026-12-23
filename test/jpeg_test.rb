@@ -40,7 +40,7 @@ class JpegTest < Minitest::Test
     end
   end
 
-  def test_image_auto_detects_jpeg_bytes_and_rejects_progressive
+  def test_image_auto_detects_jpeg_bytes_and_rejects_incomplete_files
     bytes = jpeg(width: 8, height: 8)
     image = Zaniah::Image.from_bytes(bytes)
     texture = image.instance_variable_get(:@texture)
@@ -53,7 +53,39 @@ class JpegTest < Minitest::Test
     assert_raises(Zaniah::JPEG::Error) { Zaniah::JPEG::Huffman.new([3, *Array.new(15, 0)], [0, 1, 2]) }
   end
 
+  # The PNG references are djpeg output for the same files.
+  def test_matches_a_reference_decoder
+    %w[color gray].each do |name|
+      width, height, expected = Zaniah::PNG.decode(fixture("#{name}.png"))
+      actual = Zaniah::JPEG.decode(fixture("#{name}.jpg"))
+      assert_equal [width, height], actual.first(2)
+      assert_operator actual.last.bytes.zip(expected.bytes).map { |a, b| (a - b).abs }.max, :<=, 2, name
+    end
+  end
+
+  def test_progressive_and_multiple_scan_files_match_the_sequential_encoding
+    sequential = Zaniah::JPEG.decode(fixture("subsampled.jpg"))
+    assert_equal [40, 25, 40 * 25 * 4], [*sequential.first(2), sequential.last.bytesize]
+    %w[progressive multiscan].each { |name| assert_equal sequential, Zaniah::JPEG.decode(fixture("#{name}.jpg")), name }
+  end
+
+  def test_rejects_incomplete_progressive_files
+    bytes = fixture("progressive.jpg")
+    scans = bytes.enum_for(:scan, "\xFF\xDA".b).map { Regexp.last_match.begin(0) }
+    assert_raises(Zaniah::JPEG::Error) { Zaniah::JPEG.decode(bytes.byteslice(0, scans.first) + "\xFF\xD9".b) }
+    assert_raises(Zaniah::JPEG::Error) { Zaniah::JPEG.decode(bytes.byteslice(0, scans[3] + 12)) }
+    last_scan = bytes.byteslice(scans.last...-2)
+    assert_raises(Zaniah::JPEG::Error) { Zaniah::JPEG.decode(bytes.byteslice(0...-2) + last_scan * 100 + "\xFF\xD9".b) }
+  end
+
+  def test_accepts_bytes_tagged_with_a_text_encoding
+    assert_equal [40, 25], Zaniah::JPEG.decode(fixture("gray.jpg").force_encoding(Encoding::UTF_8)).first(2)
+  end
+
   private
+
+  def fixture(name) = File.binread(File.expand_path("fixtures/jpeg/#{name}", __dir__))
+
 
   def jpeg(width:, height:, color: false, sampling: [1, 1], orientation: nil, gray_diffs: nil, color_delta: nil)
     components = color ? [[1, sampling[0], sampling[1]], [2, 1, 1], [3, 1, 1]] : [[1, 1, 1]]

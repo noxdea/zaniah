@@ -44,7 +44,7 @@ the editor, providing the native rendering layer for its UI.
 - Stable-ID split-pane grids with fixed, fractional, and minmax tracks
 - Two-axis virtual data grids with frozen panes, range selection, and editable rich text with IME
 - OpenType shaping, font fallback, Japanese wrapping, text overlays, low-resolution text caching, selection, editing, and IME
-- PNG, GIF, and baseline JPEG image decoding with Exif orientation
+- PNG, GIF, and baseline or progressive JPEG image decoding with Exif orientation
 - Themes, state styles, keyed animation, springs, and reduced-motion support
 - Opt-in controls, overlays, tables, externally completable lazy virtual trees, charts, forms, and terminal fallbacks
 - Spatial keyboard focus and a stable-ID, event-diffed cross-platform accessibility tree

@@ -4,6 +4,8 @@
 
 - Decode indexed, low-depth, 16-bit, transparent-key, and interlaced PNG images, and decode PNG images about twice as fast.
 - Accept image bytes tagged with a text encoding, and report corrupt PNG data as `ArgumentError`.
+- Fix JPEG decoding, which rejected nearly every photograph because of stuffed bytes in the image data.
+- Decode progressive, extended sequential, and multi-scan JPEG images, and decode JPEG images about five times as fast.
 
 ## 0.12.4 — 2026-10-02
 

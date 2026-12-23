@@ -179,12 +179,10 @@ and Tab indentation. See [ADR 020](adr/020-lightweight-code-editor-providers.md)
 
 ## Image decoding
 
-`Image.from_bytes(bytes)` detects PNG, GIF, and baseline JPEG by signature. Pass
-`format: :png`, `:gif`, or `:jpeg` to choose explicitly. JPEG supports 8-bit
-baseline grayscale and three-component RGB/YCbCr, JFIF frame dimensions, Exif
-orientation 1–8, and 4:4:4, 4:2:2, and 4:2:0 sampling. Progressive, CMYK,
-arithmetic-coded, and multi-scan JPEG files raise `JPEG::Error`; the default
-pixel limit is 16,777,216.
+`Image.from_bytes(bytes)` detects PNG, GIF, and JPEG by signature. Pass
+`format: :png`, `:gif`, or `:jpeg` to choose explicitly. See [Images](images.md)
+for the supported color types and coding processes; unsupported JPEG files raise
+`JPEG::Error`, and the default pixel limit is 16,777,216.
 
 Table columns are hashes with `key`, and optional `label`, `width`, `sortable`,
 `resizable`, `editable`, and `render`. Tree items accept hashes containing `id`,
