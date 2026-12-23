@@ -39,6 +39,7 @@ module Zaniah
       def initialize: (?rem: Numeric) -> void
       def compute: (Node root, width: Numeric, height: Numeric, ?x: Numeric, ?y: Numeric) -> Bounds
       def measure: (Node node, width: Numeric, height: Numeric) -> [Numeric, Numeric]
+      def content_bounds: (Node node) -> Bounds
     end
     class Tree
       attr_reader nodes: Array[Node]

@@ -32,22 +32,16 @@ module Zaniah
           duration: cx.theme.motion.reduced? ? 0 : cx.theme.motion.duration_slow)
       end
       @scroll_state.sample_glide
-      viewport = Size.new(dimension(:width, cx.window.content_size.width), dimension(:height, cx.window.content_size.height))
+      requested = Size.new(dimension(:width, cx.window.content_size.width), dimension(:height, cx.window.content_size.height))
       node = @children.first&.request_layout(cx)
-      if node
-        natural = Layout::Engine.new.measure(node, width: viewport.width, height: viewport.height)
-        content = Size.new([natural[0], viewport.width].max, [natural[1], viewport.height].max)
-        @scroll_state.update(content_size: content, viewport_size: viewport)
-        node.style = node.style.merge(position: :absolute, left: -@scroll_state.offset.x,
-          top: -@scroll_state.offset.y, width: content.width, height: content.height)
-      else
-        @scroll_state.update(content_size: viewport, viewport_size: viewport)
-      end
+      @content_style = node&.style
+      update_viewport(node, @viewport || requested)
       scrollbar_nodes = @scrollbars.map { |scrollbar_element| scrollbar_element.request_layout(cx) }
-      @layout_node = Layout::Node.new(style: @style, children: (node ? [node] : []) + scrollbar_nodes, measure: ->(*) { [viewport.width, viewport.height] })
+      @layout_node = Layout::Node.new(style: @style, children: (node ? [node] : []) + scrollbar_nodes, measure: ->(*) { [requested.width, requested.height] })
     end
 
     def prepaint(bounds, state, cx)
+      settle_viewport
       apply_sticky(@children.first, bounds) if @children.first
       super
       @scrollbars.each { |scrollbar_element| scrollbar_element.prepaint(scrollbar_element.layout_node.bounds, nil, cx) }
@@ -72,6 +66,29 @@ module Zaniah
     end
 
     private
+
+    def update_viewport(node, viewport)
+      natural = node ? Layout::Engine.new.measure(node, width: viewport.width, height: viewport.height) : [0, 0]
+      content = Size.new([natural[0], viewport.width].max, [natural[1], viewport.height].max)
+      @scroll_state.update(content_size: content, viewport_size: viewport)
+      return unless node
+      node.style = node.style.merge(position: :absolute, left: -@scroll_state.offset.x,
+        top: -@scroll_state.offset.y, width: content.width, height: content.height)
+    end
+
+    # The space a flexible view receives is known only after layout. It is kept for the
+    # next frame, so the content is laid out twice only when the space changes.
+    def settle_viewport
+      box = Layout::Engine.new.content_bounds(@layout_node)
+      viewport = Size.new([box.width, 0].max, [box.height, 0].max)
+      return if viewport == @scroll_state.viewport_size
+      @viewport = viewport
+      return unless (node = @children.first&.layout_node)
+      node.style = @content_style
+      update_viewport(node, viewport)
+      Layout::Engine.new.compute(node, width: node.style[:width], height: node.style[:height],
+        x: box.x - @scroll_state.offset.x, y: box.y - @scroll_state.offset.y)
+    end
 
     def dimension(property, available)
       value = @style[property]

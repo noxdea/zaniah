@@ -21,6 +21,7 @@
 - Fit as many grid columns as the width allows with `repeat(:auto_fill, track)` and `repeat(:auto_fit, track)`.
 - Give wrapping rows and grids the height of all their lines, and measure wrapped text at the width it receives. Text and later elements no longer overlap in padded cards, rows beside an icon, grid cells, and `max_width` boxes. Layouts that added a height to work around this may now be taller.
 - Count the margins of children in the size of their container, and grow `minmax` tracks up to a fixed maximum.
+- Use the space that a flexible `ScrollView` receives as its viewport. It assumed the size of the window, so the end of the content could not be reached and wrapped text was cut off.
 - Draw `UI::Grid` cells directly below the frozen rows. They were one header height too low, so a click selected the row below the visible one.
 - Draw text in native windows whose `text_system` was not assigned, instead of leaving the text out without a message.
 

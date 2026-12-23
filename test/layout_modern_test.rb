@@ -150,6 +150,28 @@ class LayoutModernTest < Minitest::Test
     window&.close
   end
 
+  def test_flexible_scroll_view_reaches_the_end_of_its_content
+    window = T::Platform.open_window(width: 300, height: 200)
+    rows = Array.new(20) { T::Div.new.h(30) }
+    view = T::ScrollView.new.flex_1.p(5).child(T::Div.new.children(rows))
+    footer = T::Div.new.h(40)
+    draw = -> { window.render(T::Div.new.p(10).h_full.children([view, footer])) }
+    draw.call
+    assert_equal T::Bounds.new(10, 10, 280, 140), view.layout_node.bounds
+    assert_equal 270, rows.first.layout_node.bounds.width
+
+    view.scroll_to(1_000)
+    2.times { draw.call }
+    assert_equal 470, view.scroll_state.offset.y
+    assert_equal 145, rows.last.layout_node.bounds.bottom
+
+    window.resize(300, 260)
+    draw.call
+    assert_equal 205, rows.last.layout_node.bounds.bottom
+  ensure
+    window&.close
+  end
+
   def test_scrollbar_drag_updates_offset
     state = T::ScrollState.new(axis: :vertical)
     state.update(content_size: T::Size.new(10, 1_000), viewport_size: T::Size.new(10, 100))

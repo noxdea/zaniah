@@ -24,6 +24,13 @@ module Zaniah
         natural_size(node, width, height)
       end
 
+      # The bounds of a laid out node without its border and padding.
+      def content_bounds(node)
+        padding = resolve_edges(node.style, :padding, node.bounds.width).map { |v| v == :auto ? 0 : v }
+        border = resolve_edges(node.style, :border, node.bounds.width).map { |v| v == :auto ? 0 : v }
+        node.bounds.inset(Edges.new(*padding.zip(border).map(&:sum)))
+      end
+
       private
 
       def resolve_length(length, available, fallback = nil)
@@ -216,12 +223,6 @@ module Zaniah
         layout_absolute_children(absolute, content)
         node.cache.shift if node.cache.length >= 5
         node.cache[key] = true
-      end
-
-      def content_bounds(node)
-        padding = resolve_edges(node.style, :padding, node.bounds.width).map { |v| v == :auto ? 0 : v }
-        border = resolve_edges(node.style, :border, node.bounds.width).map { |v| v == :auto ? 0 : v }
-        node.bounds.inset(Edges.new(*padding.zip(border).map(&:sum)))
       end
 
       def layout_flow_children(node, content, flow)
