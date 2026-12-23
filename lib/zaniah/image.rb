@@ -8,6 +8,7 @@ module Zaniah
       super()
       bytes ||= File.binread(path)
       raise ArgumentError, "image bytes must be a String" unless bytes.is_a?(String)
+      bytes = bytes.b
       format = :jpeg if format == :jpg
       format = detect_format(bytes) if format == :auto
       width, height, pixels = case format
