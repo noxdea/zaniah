@@ -18,4 +18,16 @@ class UnicodeTest < Minitest::Test
     assert_equal 20, Zaniah::Unicode.width(output.string.gsub(/\e\[[\d;]*[mH]/, "").split("\r\n").first)
     window.close
   end
+
+  def test_boundary_lookup_agrees_with_clusters_of_the_whole_text
+    text = "ab\r\ne\u0301\n\n👨‍👩‍👧🇯🇵\u0301\r\u0301日\n"
+    offset = 0
+    boundaries = [0] + text.grapheme_clusters.map { |cluster| offset += cluster.bytesize }
+    (-1..text.bytesize + 1).each do |byte|
+      assert_equal boundaries.include?(byte), Zaniah::Unicode.grapheme_boundary?(text, byte), byte
+      assert_equal boundaries.reverse.find { |edge| edge < byte } || 0, Zaniah::Unicode.previous_boundary(text, byte), byte
+      assert_equal boundaries.find { |edge| edge > byte } || text.bytesize, Zaniah::Unicode.next_boundary(text, byte), byte
+    end
+    assert_equal 0, Zaniah::Unicode.next_boundary("", 0)
+  end
 end

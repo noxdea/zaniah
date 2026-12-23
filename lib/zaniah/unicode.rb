@@ -10,14 +10,19 @@ module Zaniah
       [0] + text.grapheme_clusters.map { |cluster| offset += cluster.bytesize }
     end
 
-    def self.grapheme_boundary?(text, offset) = grapheme_boundaries(text).include?(offset)
+    def self.grapheme_boundary?(text, offset)
+      offset.between?(0, text.bytesize) && line_boundaries(text, offset).include?(offset)
+    end
 
     def self.previous_boundary(text, offset)
-      grapheme_boundaries(text).reverse.find { |boundary| boundary < offset } || 0
+      return 0 unless offset.positive?
+      line_boundaries(text, [offset, text.bytesize + 1].min - 1).reverse.find { |boundary| boundary < offset }
     end
 
     def self.next_boundary(text, offset)
-      grapheme_boundaries(text).find { |boundary| boundary > offset } || text.bytesize
+      return 0 if offset.negative?
+      return text.bytesize if offset >= text.bytesize
+      line_boundaries(text, offset).find { |boundary| boundary > offset }
     end
 
     def self.word_range_at(text, offset)
@@ -67,6 +72,15 @@ module Zaniah
       require "unicode/display_width"
       ::Unicode::DisplayWidth.of(text, ambiguous, emoji: :rgi)
     end
+
+    # A cluster never extends past a line feed, so one line decides its boundaries.
+    def self.line_boundaries(text, offset)
+      bytes = text.b
+      first = offset.zero? ? 0 : (bytes.rindex("\n", offset - 1) || -1) + 1
+      finish = (bytes.index("\n", offset) || bytes.bytesize - 1) + 1
+      grapheme_boundaries(text.byteslice(first...finish)).map { |boundary| first + boundary }
+    end
+    private_class_method :line_boundaries
 
     def self.word_kind(cluster)
       case cluster
