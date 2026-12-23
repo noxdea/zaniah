@@ -54,6 +54,8 @@ module Zaniah
       expected_width, expected_height, expected = PNG.decode(expected_png)
       actual_width, actual_height, actual = PNG.decode(actual_png)
       assert_equal [expected_width, expected_height], [actual_width, actual_height]
+      return if expected == actual
+
       changed = 0
       diff = "\0".b * expected.bytesize
       expected.bytes.each_index do |index|

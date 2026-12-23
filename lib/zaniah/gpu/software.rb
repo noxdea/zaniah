@@ -72,24 +72,40 @@ module Zaniah
           fill_cached_gradient(bounds, x.to_i, y.to_i, width.to_i, height.to_i, color, secondary, gradient)
           return
         end
-        inverse = matrix.inverse
         ramp_data = scene.quad_texture(offset)&.data
         top, bottom = [bounds.y.floor, 0].max, [bounds.bottom.ceil, @height].min
         left, right = [bounds.x.floor, 0].max, [bounds.right.ceil, @width].min
+        a, b, c, d, tx, ty = matrix.inverse.to_a
+        return if top >= bottom || left >= right
+        limit = [width, height].min / 2.0
+        solid = gradient[0].zero?
+        full, inset = solid ? opaque_spans(left, right, a, b, c, tx, x, width, limit, radii, borders) : nil
         pixel_y = top
         while pixel_y < bottom
+          span = nil
+          if full
+            row_y = d * (pixel_y + 0.5) + ty - y
+            edge_y = [row_y, height - row_y].min
+            span = edge_y >= full[2] ? full : (inset if edge_y >= inset[2])
+          end
           pixel_x = left
           while pixel_x < right
-            point = inverse.apply(Point.new(pixel_x + 0.5, pixel_y + 0.5))
-            local_x, local_y = point.x - x, point.y - y
+            if span && pixel_x == span[0]
+              fill_span(pixel_y, pixel_x, span[1], color)
+              pixel_x = span[1]
+              span = nil
+              next
+            end
+            point_x, point_y = pixel_x + 0.5, pixel_y + 0.5
+            local_x, local_y = a * point_x + c * point_y + tx - x, b * point_x + d * point_y + ty - y
             radius = local_y < height / 2.0 ? (local_x < width / 2.0 ? radii[0] : radii[1]) : (local_x < width / 2.0 ? radii[3] : radii[2])
-            radius = radius.clamp(0, [width, height].min / 2.0)
+            radius = radius.clamp(0, limit)
             quad_x = (local_x - width / 2.0).abs - width / 2.0 + radius
             quad_y = (local_y - height / 2.0).abs - height / 2.0 + radius
-            distance = Math.sqrt([quad_x, 0].max**2 + [quad_y, 0].max**2) + [[quad_x, quad_y].max, 0].min - radius
+            distance = corner_distance(quad_x, quad_y) - radius
             coverage = (0.5 - distance).clamp(0, 1)
             if coverage.positive?
-              fill = if gradient[0].zero?
+              fill = if solid
                 color
               elsif ramp_data
                 ramp_index = (secondary[0].to_i * 256 + (gradient_offset(gradient, local_x, local_y, width, height) * 255).round) * 4
@@ -97,7 +113,7 @@ module Zaniah
               else
                 mix(color, secondary, gradient_offset(gradient, local_x, local_y, width, height))
               end
-              edge = [local_y, width - local_x, height - local_y, local_x].each_with_index.min_by(&:first).last
+              edge = nearest_edge(local_x, local_y, width, height)
               border = borders[edge]
               dashed = values[39] == 1 && ((edge.odd? ? local_y : local_x) % 6) >= 3
               fill = border_color if border.positive? && distance >= -border && !dashed
@@ -109,36 +125,96 @@ module Zaniah
         end
       end
 
+      # Pixel columns that a solid quad covers completely and without its border:
+      # [first, last, minimum distance to the top and bottom edges], once for rows
+      # clear of the corners and once for rows beside them. Nil when nothing qualifies.
+      def opaque_spans(left, right, a, b, c, tx, x, width, limit, radii, borders)
+        return unless b.zero? && c.zero? && a.positive?
+        margin = [0.5, *borders].max + 0.001
+        corner = [radii.max.clamp(0, limit), margin].max + 0.001
+        columns = (left...right)
+        spans = [margin, corner].map do |edge|
+          first = columns.bsearch { |column| a * (column + 0.5) + tx - x >= edge }
+          last = columns.bsearch { |column| width - (a * (column + 0.5) + tx - x) < edge } || right
+          [first, last, edge == margin ? corner : margin] if first && last > first
+        end
+        [spans[0] || [right, right, Float::INFINITY], spans[1] || [right, right, Float::INFINITY]] if spans.any?
+      end
+
+      def corner_distance(x, y)
+        across, down = x > 0 ? x : 0, y > 0 ? y : 0
+        inside = x > y ? x : y
+        Math.sqrt(across**2 + down**2) + (inside < 0 ? inside : 0)
+      end
+
+      # Edges are numbered top, right, bottom, left; the first wins a tie.
+      def nearest_edge(x, y, width, height)
+        edge, distance = 0, y
+        edge, distance = 1, width - x if width - x < distance
+        edge, distance = 2, height - y if height - y < distance
+        x < distance ? 3 : edge
+      end
+
+      def fill_span(y, left, right, color)
+        red, green, blue, alpha = color
+        if alpha >= 1
+          bytes = [red, green, blue, 1].map { |value| (value.clamp(0, 1) * 255).round }.pack("C4") * (right - left)
+          @pixels[(y * @width + left) * 4, bytes.bytesize] = bytes
+        else
+          # Backgrounds repeat, so blend once per run of equal destination pixels.
+          before = after = nil
+          offset, finish = (y * @width + left) * 4, (y * @width + right) * 4
+          while offset < finish
+            pixel = @pixels.byteslice(offset, 4)
+            if pixel == before
+              @pixels[offset, 4] = after
+            else
+              blend(offset / 4 % @width, y, red, green, blue, alpha)
+              before, after = pixel, @pixels.byteslice(offset, 4)
+            end
+            offset += 4
+          end
+        end
+      end
+
       def draw_shadow(values, clip)
         x, y, width, height = values.first(4)
         color, radii = values[4, 4], values[12, 4]
         blur, spread, inset = values[30], values[38], values[39] == 1
         return if inset && blur.zero? && spread.zero?
         matrix = pixel_transform(values[32, 6])
-        inverse = matrix.inverse
+        a, b, c, d, tx, ty = matrix.inverse.to_a
         bounds = transformed_bounds(x, y, width, height, matrix).intersect(clip)
         margin = inset ? 0 : spread + blur * 3 + 1
         origin_x, origin_y = x + margin, y + margin
         content_width, content_height = width - margin * 2, height - margin * 2
         top, bottom = [bounds.y.floor, 0].max, [bounds.bottom.ceil, @height].min
         left, right = [bounds.x.floor, 0].max, [bounds.right.ceil, @width].min
+        limit = [content_width, content_height].min / 2.0
+        red, green, blue, alpha = color
+        # Pixels along a straight edge share one distance, so keep the last coverage.
+        distance = coverage = nil
         (top...bottom).each do |pixel_y|
           (left...right).each do |pixel_x|
-            point = inverse.apply(Point.new(pixel_x + 0.5, pixel_y + 0.5))
-            local_x, local_y = point.x - origin_x, point.y - origin_y
+            point_x, point_y = pixel_x + 0.5, pixel_y + 0.5
+            local_x, local_y = a * point_x + c * point_y + tx - origin_x, b * point_x + d * point_y + ty - origin_y
             radius = local_y < content_height / 2.0 ? (local_x < content_width / 2.0 ? radii[0] : radii[1]) : (local_x < content_width / 2.0 ? radii[3] : radii[2])
-            radius = radius.clamp(0, [content_width, content_height].min / 2.0)
+            radius = radius.clamp(0, limit)
             qx = (local_x - content_width / 2.0).abs - content_width / 2.0 + radius
             qy = (local_y - content_height / 2.0).abs - content_height / 2.0 + radius
-            distance = Math.hypot([qx, 0].max, [qy, 0].max) + [[qx, qy].max, 0].min - radius
-            coverage = if inset
-              inside = (0.5 - distance).clamp(0, 1)
-              inside * (blur.zero? ? (distance + spread + 0.5).clamp(0, 1) : (0.5 + 0.5 * erf_approx((distance + spread) / (blur * Math.sqrt(2)))))
-            else
-              blur.zero? ? (0.5 - distance + spread).clamp(0, 1) : (0.5 - 0.5 * erf_approx((distance - spread) / (blur * Math.sqrt(2))))
-            end
-            blend(pixel_x, pixel_y, *color.first(3), color[3] * coverage) if coverage.positive?
+            previous, distance = distance, Math.hypot(qx > 0 ? qx : 0, qy > 0 ? qy : 0) + [qx > qy ? qx : qy, 0].min - radius
+            coverage = shadow_coverage(distance, blur, spread, inset) unless distance == previous
+            blend(pixel_x, pixel_y, red, green, blue, alpha * coverage) if coverage.positive?
           end
+        end
+      end
+
+      def shadow_coverage(distance, blur, spread, inset)
+        if inset
+          inside = (0.5 - distance).clamp(0, 1)
+          inside * (blur.zero? ? (distance + spread + 0.5).clamp(0, 1) : (0.5 + 0.5 * erf_approx((distance + spread) / (blur * Math.sqrt(2)))))
+        else
+          blur.zero? ? (0.5 - distance + spread).clamp(0, 1) : (0.5 - 0.5 * erf_approx((distance - spread) / (blur * Math.sqrt(2))))
         end
       end
 
@@ -196,26 +272,47 @@ module Zaniah
         return if width <= 0 || height <= 0
         texture = scene.textures.fetch(id)
         matrix = pixel_transform(scene.sprite_transform(offset))
-        inverse = matrix.inverse
+        a, b, c, d, tx, ty = matrix.inverse.to_a
         bounds = transformed_bounds(x, y, width, height, matrix).intersect(clip)
+        data, stride, mask = texture.data, texture.width, texture.format == :r8
+        columns = ([bounds.x.ceil, 0].max...[bounds.right.ceil, @width].min)
+        # Without rotation or skew, a column maps to the same texel on every row.
+        texels = columns.map { |pixel_x| texel(a * (pixel_x + 0.5) + tx, x, width, source_x, source_width, stride) } if b.zero? && c.zero?
         ([bounds.y.ceil, 0].max...[bounds.bottom.ceil, @height].min).each do |pixel_y|
-          ([bounds.x.ceil, 0].max...[bounds.right.ceil, @width].min).each do |pixel_x|
-            point = inverse.apply(Point.new(pixel_x + 0.5, pixel_y + 0.5))
-            next unless point.x >= x && point.y >= y && point.x < x + width && point.y < y + height
-            texture_x = (source_x + (point.x - x) * source_width / width).floor.clamp(0, texture.width - 1)
-            texture_y = (source_y + (point.y - y) * source_height / height).floor.clamp(0, texture.height - 1)
-            index = texture_y * texture.width + texture_x
-            if texture.format == :r8
-              blend(pixel_x, pixel_y, red, green, blue, alpha * texture.data.getbyte(index) / 255.0)
+          if texels
+            texture_y = texel(d * (pixel_y + 0.5) + ty, y, height, source_y, source_height, texture.height)
+            next unless texture_y
+          end
+          columns.each_with_index do |pixel_x, column|
+            if texels
+              texture_x = texels[column]
+            else
+              point_x, point_y = pixel_x + 0.5, pixel_y + 0.5
+              texture_x = texel(a * point_x + c * point_y + tx, x, width, source_x, source_width, stride)
+              texture_y = texel(b * point_x + d * point_y + ty, y, height, source_y, source_height, texture.height)
+            end
+            next unless texture_x && texture_y
+            index = texture_y * stride + texture_x
+            if mask
+              value = data.getbyte(index)
+              blend(pixel_x, pixel_y, red, green, blue, alpha * value / 255.0) unless value.zero?
             else
               pixel = index * 4
-              blend(pixel_x, pixel_y, red * texture.data.getbyte(pixel) / 255.0,
-                green * texture.data.getbyte(pixel + 1) / 255.0,
-                blue * texture.data.getbyte(pixel + 2) / 255.0,
-                alpha * texture.data.getbyte(pixel + 3) / 255.0)
+              value = data.getbyte(pixel + 3)
+              next if value.zero?
+              blend(pixel_x, pixel_y, red * data.getbyte(pixel) / 255.0,
+                green * data.getbyte(pixel + 1) / 255.0,
+                blue * data.getbyte(pixel + 2) / 255.0,
+                alpha * value / 255.0)
             end
           end
         end
+      end
+
+      # Texture coordinate for a sprite-space position, or nil outside the sprite.
+      def texel(position, origin, size, source, source_size, limit)
+        return unless position >= origin && position < origin + size
+        (source + (position - origin) * source_size / size).floor.clamp(0, limit - 1)
       end
 
       def draw_triangle(data, offset, clip)
@@ -243,13 +340,16 @@ module Zaniah
       def blend(x, y, red, green, blue, alpha)
         return if alpha <= 0
         index = (y * @width + x) * 4
-        alpha = alpha.clamp(0, 1)
+        alpha = 1 if alpha > 1
         destination_alpha = @pixels.getbyte(index + 3) / 255.0
         combined_alpha = alpha + destination_alpha * (1 - alpha)
-        [red, green, blue].each_with_index do |value, channel|
-          result = (value * alpha + @pixels.getbyte(index + channel) / 255.0 * destination_alpha * (1 - alpha)) / combined_alpha
-          @pixels.setbyte(index + channel, (result.clamp(0, 1) * 255).round)
-        end
+        remaining = 1 - alpha
+        red = (red * alpha + @pixels.getbyte(index) / 255.0 * destination_alpha * remaining) / combined_alpha
+        green = (green * alpha + @pixels.getbyte(index + 1) / 255.0 * destination_alpha * remaining) / combined_alpha
+        blue = (blue * alpha + @pixels.getbyte(index + 2) / 255.0 * destination_alpha * remaining) / combined_alpha
+        @pixels.setbyte(index, red <= 0 ? 0 : red >= 1 ? 255 : (red * 255).round)
+        @pixels.setbyte(index + 1, green <= 0 ? 0 : green >= 1 ? 255 : (green * 255).round)
+        @pixels.setbyte(index + 2, blue <= 0 ? 0 : blue >= 1 ? 255 : (blue * 255).round)
         @pixels.setbyte(index + 3, (combined_alpha * 255).round)
       end
 

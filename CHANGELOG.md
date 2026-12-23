@@ -7,6 +7,7 @@
 - Fix JPEG decoding, which rejected nearly every photograph because of stuffed bytes in the image data.
 - Decode progressive, extended sequential, and multi-scan JPEG images, and decode JPEG images about five times as fast.
 - Honor GIF transparency, reject truncated or oversized GIF frames, and decode animations up to 18 times as fast.
+- Render headless frames about six times as fast with identical pixels.
 
 ## 0.12.4 — 2026-10-02
 
