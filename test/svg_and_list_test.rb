@@ -71,6 +71,65 @@ class SVGAndListTest < Minitest::Test
     assert_operator pixel(after_close, 16, 16)[3], :>, 0
   end
 
+  def test_drawing_after_closepath_starts_at_the_closed_subpath_origin
+    texture = svg("<path d='M2 2h4v4z l10 10h2v2h-2z'/>").texture
+    assert_equal 255, pixel(texture, 13, 13)[3]
+    assert_equal 0, pixel(texture, 9, 13)[3]
+    assert_equal 0, pixel(texture, 16, 5)[3]
+  end
+
+  def test_zero_length_dashes_draw_round_dots
+    texture = svg("<path d='M0 10H20' stroke='#000' stroke-width='4' stroke-linecap='round' stroke-dasharray='0 8'/>").texture
+    assert_equal [0, 255, 0, 255], [4, 8, 12, 16].map { |x| pixel(texture, x, 10)[3] }
+  end
+
+  def test_enlarged_strokes_stay_smooth
+    texture = svg("<circle cx='10' cy='10' r='8' fill='none' stroke='#000' stroke-width='2'/>").texture(width: 1000, height: 1000)
+    alpha = lambda do |radius|
+      360.times.map do |degree|
+        angle = degree * Math::PI / 180
+        pixel(texture, (500 + Math.cos(angle) * radius).floor, (500 + Math.sin(angle) * radius).floor)[3]
+      end
+    end
+    assert_equal [0], alpha.call(453).uniq
+    assert_equal [255], alpha.call(447).uniq
+  end
+
+  def test_gradient_transform_applies_inside_the_bounding_box
+    # Rotating the unit x axis by 90 degrees makes this wide box shade from top to bottom.
+    texture = svg("<linearGradient id='g' gradientTransform='rotate(90)'><stop stop-color='red'/><stop offset='1' stop-color='blue'/></linearGradient><rect y='5' width='20' height='10' fill='url(#g)'/>").texture
+    assert_equal pixel(texture, 1, 5), pixel(texture, 18, 5)
+    assert_operator pixel(texture, 10, 5)[0], :>, 230
+    assert_operator pixel(texture, 10, 14)[2], :>, 230
+  end
+
+  def test_gradient_spread_inheritance_focus_and_stop_rules
+    stops = "<stop stop-color='red'/><stop offset='1' stop-color='blue'/>"
+    paint = ->(definition) { svg("<defs>#{definition}</defs><rect width='20' height='20' fill='url(#g)'/>").texture }
+    reflected = paint.call("<linearGradient id='g' x2='.5' spreadMethod='reflect'>#{stops}</linearGradient>")
+    assert_equal pixel(reflected, 1, 9), pixel(reflected, 18, 9)
+    assert_operator pixel(reflected, 9, 9)[2], :>, 230
+    repeated = paint.call("<linearGradient id='g' x2='.5' spreadMethod='repeat'>#{stops}</linearGradient>")
+    assert_equal pixel(repeated, 2, 9), pixel(repeated, 12, 9)
+    inherited = paint.call("<linearGradient id='base' x2='.5'>#{stops}</linearGradient><linearGradient id='g' href='#base' spreadMethod='reflect'/>")
+    assert_equal reflected.data, inherited.data
+    focused = paint.call("<radialGradient id='g' fx='.25'>#{stops}</radialGradient>")
+    assert_operator pixel(focused, 5, 10)[0], :>, 230
+    assert_operator pixel(focused, 10, 10)[0], :<, 200
+    assert_equal [255, 0, 0, 255], pixel(paint.call("<linearGradient id='g'><stop stop-color='red'/></linearGradient>"), 10, 10)
+    clamped = paint.call("<linearGradient id='g'><stop offset='.5' stop-color='red'/><stop offset='.2' stop-color='blue'/></linearGradient>")
+    assert_equal [[255, 0, 0, 255], [0, 0, 255, 255]], [pixel(clamped, 5, 5), pixel(clamped, 15, 5)]
+    ["<linearGradient id='g' href='#g'/>", "<linearGradient id='g' href='#none'/>", "<linearGradient id='g' href='other.svg#g'/>", "<linearGradient id='g'/>"].each do |definition|
+      assert_raises(ArgumentError, definition) { paint.call(definition) }
+    end
+  end
+
+  def test_accepts_every_css_color_name
+    assert_equal 149, Zaniah::SVG::NAMES.length
+    texture = svg("<path d='M0 0h10v20h-10z' fill='CornflowerBlue'/><path d='M10 0h10v20h-10z' fill='tomato'/>").texture
+    assert_equal [[100, 149, 237, 255], [255, 99, 71, 255]], [pixel(texture, 5, 5), pixel(texture, 15, 5)]
+  end
+
   def test_gradients_dash_and_alpha_luminance_masks
     gradient = svg("<defs><linearGradient id='g'><stop offset='0%' stop-color='red'/><stop offset='100%' stop-color='blue'/></linearGradient></defs><rect width='20' height='20' fill='url(#g)'/>").texture
     assert_operator pixel(gradient, 1, 10)[0], :>, pixel(gradient, 18, 10)[0]

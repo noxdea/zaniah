@@ -26,6 +26,8 @@ module Zaniah
           operations += 1
           raise ArgumentError, "SVG path is too complex" if operations > 100_000
           relative, type = command == command.downcase, command.upcase
+          # Drawing on after closepath starts a new subpath where the last one began.
+          @outline.move_to(@x, @y) if @previous == "Z" && !%w[M Z].include?(type)
           case type
           when "M", "L", "T"
             x, y = point(relative)

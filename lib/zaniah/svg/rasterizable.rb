@@ -5,6 +5,12 @@ module Zaniah
     module Rasterizable
     private
 
+    # Strokes are flattened before the transform, so enlarging needs finer curves.
+    def curve_tolerance(matrix)
+      a, b, c, d, = matrix
+      0.15 / [Math.hypot(a, b), Math.hypot(c, d), 1].max
+    end
+
     def contours(outline, tolerance: 0.15)
       result, points, x, y = [], nil, 0.0, 0.0
       outline.to_quadratic(tolerance: tolerance).each do |command, *values|
@@ -116,26 +122,27 @@ module Zaniah
       outline.close
     end
 
-    def disk(outline, center, radius)
-      segments = [[(Math::PI * Math.sqrt(radius / 0.075)).ceil, 12].max, 512].min
+    def disk(outline, center, radius, tolerance)
+      segments = [[(Math::PI * Math.sqrt(radius / (tolerance / 2))).ceil, 12].max, 512].min
       polygon(outline, Array.new(segments) do |i|
         angle = i * 2 * Math::PI / segments
         [center[0] + Math.cos(angle) * radius, center[1] + Math.sin(angle) * radius]
       end)
     end
 
-    def stroke(outline, width, style)
+    def stroke(outline, width, style, tolerance)
       cap, join = style["stroke-linecap"], style["stroke-linejoin"]
       raise ArgumentError, "unknown SVG line cap" unless %w[butt round square].include?(cap)
       raise ArgumentError, "unknown SVG line join" unless %w[miter round bevel].include?(join)
       limit = number(style["stroke-miterlimit"])
       raise ArgumentError, "SVG miter limit must be at least one" if limit < 1
       radius, result = width / 2.0, Alhena::Outline.new
-      contours(outline).each do |points, closed|
+      contours(outline, tolerance: tolerance).each do |points, closed|
+        next if points.length == 1 && !closed
         points = points.each_with_object([]) { |point, unique| unique << point if unique.last != point }
         points.pop if closed && points.length > 1 && points.first == points.last
         if points.length == 1
-          disk(result, points.first, radius) if cap == "round"
+          disk(result, points.first, radius, tolerance) if cap == "round"
           if cap == "square"
             x, y = points.first
             polygon(result, [[x - radius, y - radius], [x + radius, y - radius], [x + radius, y + radius], [x - radius, y + radius]])
@@ -160,7 +167,7 @@ module Zaniah
           cross = dx * ey - dy * ex
           next if cross.abs < 1e-10
           if join == "round"
-            disk(result, vertex, radius)
+            disk(result, vertex, radius, tolerance)
             next
           end
           sign = cross.positive? ? -1 : 1
@@ -175,14 +182,14 @@ module Zaniah
           end
         end
         if !closed && cap == "round"
-          disk(result, points.first, radius)
-          disk(result, points.last, radius)
+          disk(result, points.first, radius, tolerance)
+          disk(result, points.last, radius, tolerance)
         end
       end
       result
     end
 
-    def dashed_outline(outline, style)
+    def dashed_outline(outline, style, tolerance)
       source = style["stroke-dasharray"]
       return outline unless source && source != "none"
       pattern = numbers(source)
@@ -194,7 +201,7 @@ module Zaniah
       offset = number(style.fetch("stroke-dashoffset", "0")) % period
       result = Alhena::Outline.new
       operations = 0
-      contours(outline).each do |points, closed|
+      contours(outline, tolerance: tolerance).each do |points, closed|
         index, phase = 0, offset
         while phase >= pattern[index] && index < pattern.length * 2
           phase -= pattern[index]
@@ -212,7 +219,16 @@ module Zaniah
               index = (index + 1) % pattern.length
               remaining = pattern[index]
               drawing = false
-              next if remaining <= 1e-9
+              if remaining <= 1e-9
+                if index.even?
+                  dot = traveled / length
+                  dot = [0, 1].map { |axis| start_point[axis] + (end_point[axis] - start_point[axis]) * dot }
+                  result.move_to(*dot).line_to(*dot)
+                  operations += 1
+                  raise ArgumentError, "SVG dash is too complex" if operations > 100_000
+                end
+                next
+              end
             end
             step = [length - traveled, remaining].min
             a = traveled / length

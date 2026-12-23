@@ -13,11 +13,6 @@ module Zaniah
       stroke-dasharray stroke-dashoffset mask mask-type stop-color stop-opacity]).freeze
     ELEMENTS = %w[svg g path rect circle ellipse line polyline polygon defs use clipPath mask
       linearGradient radialGradient stop title desc metadata].freeze
-    NAMES = {"black" => "#000", "white" => "#fff", "red" => "#f00", "green" => "#008000",
-      "blue" => "#00f", "yellow" => "#ff0", "gray" => "#808080", "grey" => "#808080",
-      "silver" => "#c0c0c0", "maroon" => "#800000", "purple" => "#800080", "fuchsia" => "#f0f",
-      "lime" => "#0f0", "olive" => "#808000", "navy" => "#000080", "teal" => "#008080",
-      "aqua" => "#0ff", "orange" => "#ffa500", "transparent" => "#0000", "rebeccapurple" => "#639"}.freeze
     attr_reader :width, :height, :view_box
 
     def self.parse(source, **options) = new(source, **options)
@@ -81,7 +76,8 @@ module Zaniah
         raise ArgumentError, "stroke width must be positive" unless stroke_width.positive? && stroke_width.finite?
         style = DEFAULTS.merge("stroke-linecap" => stroke_cap.to_s,
           "stroke-linejoin" => stroke_join.to_s, "stroke-miterlimit" => stroke_miter.to_s)
-        outline = renderer.send(:stroke, outline, stroke_width, style)
+        tolerance = renderer.send(:curve_tolerance, transform ? transform.to_a : IDENTITY)
+        outline = renderer.send(:stroke, outline, stroke_width, style, tolerance)
       end
       outline = outline.transform(transform.to_a) if transform
       return [Bounds.new(0, 0, 0, 0), nil] if outline.empty?
@@ -309,8 +305,9 @@ module Zaniah
           thickness = length(style["stroke-width"])
           raise ArgumentError, "negative SVG stroke width" if thickness.negative?
           if thickness.positive?
-            dashed = dashed_outline(outline, style)
-            stroked = stroke(dashed, thickness, style).transform(matrix)
+            tolerance = curve_tolerance(matrix)
+            dashed = dashed_outline(outline, style, tolerance)
+            stroked = stroke(dashed, thickness, style, tolerance).transform(matrix)
             coverage = mask(stroked, width, height, "nonzero")
             paint_svg_fill(target, coverage, style["stroke"], style["color"], number(style["stroke-opacity"]).clamp(0, 1), outline, matrix, width, height)
           end
@@ -375,51 +372,88 @@ module Zaniah
       return paint_mask(pixels, coverage, color(value, current), opacity) unless id
       gradient = @ids[id]
       raise ArgumentError, "invalid SVG gradient reference" unless gradient && %w[linearGradient radialGradient].include?(gradient.name)
-      stops = gradient.elements.to_a.map do |stop|
+      chain = gradient_chain(gradient)
+      attribute = ->(name) { chain.find { |item| item.attributes[name] }&.attributes&.[](name) }
+      stops = gradient_stops(chain, current)
+      units = attribute.call("gradientUnits") || "objectBoundingBox"
+      raise ArgumentError, "unsupported SVG gradient units" unless %w[objectBoundingBox userSpaceOnUse].include?(units)
+      spread = attribute.call("spreadMethod") || "pad"
+      raise ArgumentError, "unsupported SVG gradient spread" unless %w[pad reflect repeat].include?(spread)
+      if units == "objectBoundingBox"
+        left, top, right, bottom = outline.bounds
+        # A straight line has an empty box; unit scale keeps its gradient axis usable.
+        box_width, box_height = [right - left, bottom - top].map { |size| size.zero? ? 1.0 : size }
+        matrix = multiply(matrix, [box_width, 0, 0, box_height, left, top])
+      end
+      a, b, c, d, tx, ty = Transform.new(*multiply(matrix, transform(attribute.call("gradientTransform")))).inverse.to_a
+      horizontal = ->(name, fallback) { gradient_coordinate(attribute.call(name), fallback, @view_box[0], @view_box[2], units) }
+      vertical = ->(name, fallback) { gradient_coordinate(attribute.call(name), fallback, @view_box[1], @view_box[3], units) }
+      linear = gradient.name == "linearGradient"
+      if linear
+        x1, y1 = horizontal.call("x1", 0), vertical.call("y1", 0)
+        dx, dy = horizontal.call("x2", 1) - x1, vertical.call("y2", 0) - y1
+        extent = [dx * dx + dy * dy, Float::EPSILON].max
+      else
+        cx, cy = horizontal.call("cx", 0.5), vertical.call("cy", 0.5)
+        diagonal = Math.hypot(@view_box[2], @view_box[3]) / Math.sqrt(2)
+        radius = gradient_coordinate(attribute.call("r"), 0.5, 0, diagonal, units)
+        raise ArgumentError, "SVG gradient radius must be positive" unless radius.positive?
+        fx = attribute.call("fx") ? horizontal.call("fx", 0.5) : cx
+        fy = attribute.call("fy") ? vertical.call("fy", 0.5) : cy
+        offset = Math.hypot(cx - fx, cy - fy)
+        # A focal point outside the circle moves just inside its edge.
+        fx, fy = [[fx, cx], [fy, cy]].map { |focal, center| center + (focal - center) * radius * 0.999 / offset } if offset >= radius
+        ex, ey = cx - fx, cy - fy
+        focal_area = radius * radius - ex * ex - ey * ey
+      end
+      coverage.each_byte.with_index do |alpha, index|
+        next if alpha.zero?
+        pixel_x, pixel_y = index % width + 0.5, index / width + 0.5
+        x, y = a * pixel_x + c * pixel_y + tx, b * pixel_x + d * pixel_y + ty
+        position = if linear
+          ((x - x1) * dx + (y - y1) * dy) / extent
+        else
+          x, y = x - fx, y - fy
+          along = x * ex + y * ey
+          (Math.sqrt(along * along + focal_area * (x * x + y * y)) - along) / focal_area
+        end
+        position = case spread
+        when "pad" then position.clamp(0, 1)
+        when "repeat" then position % 1
+        else 1 - (position % 2 - 1).abs
+        end
+        right_index = stops.bsearch_index { |stop| stop.first >= position } || stops.length - 1
+        from, to = stops[[right_index - 1, 0].max], stops[right_index]
+        amount = to[0] == from[0] ? 1 : ((position - from[0]) / (to[0] - from[0])).clamp(0, 1)
+        red, green, blue, visible = from[1]
+        to_red, to_green, to_blue, to_visible = to[1]
+        visible = (visible + (to_visible - visible) * amount).round
+        blend(pixels, index * 4, (red + (to_red - red) * amount).round, (green + (to_green - green) * amount).round,
+          (blue + (to_blue - blue) * amount).round, (alpha * visible * opacity / 255.0).round)
+      end
+    end
+
+    # The gradient followed by the gradients it inherits from through href.
+    def gradient_chain(gradient)
+      chain = [gradient]
+      while (href = chain.last.attributes["href"] || chain.last.attributes["xlink:href"])
+        template = href.start_with?("#") ? @ids[href.delete_prefix("#")] : nil
+        raise ArgumentError, "invalid SVG gradient reference" unless template && %w[linearGradient radialGradient].include?(template.name)
+        raise ArgumentError, "cyclic SVG gradient" if chain.length >= 32 || chain.any? { |item| item.equal?(template) }
+        chain << template
+      end
+      chain
+    end
+
+    def gradient_stops(chain, current)
+      elements = chain.map { |item| item.elements.to_a.reject { |child| %w[title desc metadata].include?(child.name) } }.find(&:any?)
+      raise ArgumentError, "SVG gradient needs a stop" unless elements
+      minimum = 0
+      elements.map do |stop|
         raise ArgumentError, "invalid SVG gradient stop" unless stop.name == "stop"
         style = properties(stop, DEFAULTS.merge("color" => current, "stop-color" => "black", "stop-opacity" => "1"))
-        position = unit_number(stop.attributes["offset"], 0)
-        raise ArgumentError, "SVG gradient stops must be ordered" unless position.between?(0, 1)
-        [position, color(style["stop-color"], style["color"]).tap { |rgba| rgba[3] = (rgba[3] * number(style["stop-opacity"]).clamp(0, 1)).round }]
-      end
-      raise ArgumentError, "SVG gradient needs at least two stops" if stops.length < 2
-      raise ArgumentError, "SVG gradient stops must be ordered" unless stops.each_cons(2).all? { |left, right| left.first <= right.first }
-      raise ArgumentError, "unsupported SVG gradient spread" unless [nil, "pad"].include?(gradient.attributes["spreadMethod"])
-      inverse = Transform.new(*multiply(matrix, transform(gradient.attributes["gradientTransform"]))).inverse
-      left, top, right, bottom = outline.bounds
-      box_width, box_height = right - left, bottom - top
-      units = gradient.attributes["gradientUnits"] || "objectBoundingBox"
-      raise ArgumentError, "unsupported SVG gradient units" unless %w[objectBoundingBox userSpaceOnUse].include?(units)
-      gx = ->(value, fallback) { gradient_coordinate(value, fallback, @view_box[0], @view_box[2], units) }
-      gy = ->(value, fallback) { gradient_coordinate(value, fallback, @view_box[1], @view_box[3], units) }
-      sample = lambda do |point|
-        x, y = point.x, point.y
-        if units == "objectBoundingBox"
-          x, y = (x - left) / [box_width, Float::EPSILON].max, (y - top) / [box_height, Float::EPSILON].max
-        end
-        if gradient.name == "linearGradient"
-          x1, y1 = gx.call(gradient.attributes["x1"], 0), gy.call(gradient.attributes["y1"], 0)
-          x2, y2 = gx.call(gradient.attributes["x2"], 1), gy.call(gradient.attributes["y2"], 0)
-          dx, dy = x2 - x1, y2 - y1
-          ((x - x1) * dx + (y - y1) * dy) / [dx * dx + dy * dy, Float::EPSILON].max
-        else
-          cx, cy = gx.call(gradient.attributes["cx"], 0.5), gy.call(gradient.attributes["cy"], 0.5)
-          diagonal = Math.hypot(@view_box[2], @view_box[3]) / Math.sqrt(2)
-          radius = gradient_coordinate(gradient.attributes["r"], 0.5, 0, diagonal, units)
-          raise ArgumentError, "SVG gradient radius must be positive" unless radius.positive?
-          Math.hypot(x - cx, y - cy) / radius
-        end
-      end
-      coverage.bytes.each_with_index do |alpha, index|
-        next if alpha.zero?
-        point = inverse.apply(Point.new(index % width + 0.5, index / width + 0.5))
-        position = sample.call(point).clamp(0, 1)
-        right_index = stops.bsearch_index { |stop| stop.first >= position } || stops.length - 1
-        left_index = [right_index - 1, 0].max
-        from, to = stops[left_index], stops[right_index]
-        amount = to[0] == from[0] ? 1 : ((position - from[0]) / (to[0] - from[0])).clamp(0, 1)
-        rgba = 4.times.map { |channel| (from[1][channel] + (to[1][channel] - from[1][channel]) * amount).round }
-        blend(pixels, index * 4, *rgba.first(3), (alpha * rgba[3] * opacity / 255.0).round)
+        minimum = unit_number(stop.attributes["offset"], 0).clamp(minimum, 1)
+        [minimum, color(style["stop-color"], style["color"]).tap { |rgba| rgba[3] = (rgba[3] * number(style["stop-opacity"]).clamp(0, 1)).round }]
       end
     end
 
@@ -445,13 +479,16 @@ module Zaniah
       return if alpha.zero?
       previous = pixels.getbyte(offset + 3) * (255 - alpha) / 255.0
       result = alpha + previous
-      [r, g, b].each_with_index { |channel, i| pixels.setbyte(offset + i, ((channel * alpha + pixels.getbyte(offset + i) * previous) / result).round) }
+      pixels.setbyte(offset, ((r * alpha + pixels.getbyte(offset) * previous) / result).round)
+      pixels.setbyte(offset + 1, ((g * alpha + pixels.getbyte(offset + 1) * previous) / result).round)
+      pixels.setbyte(offset + 2, ((b * alpha + pixels.getbyte(offset + 2) * previous) / result).round)
       pixels.setbyte(offset + 3, result.round)
     end
   end
 
 end
 
+require_relative "svg/color_names"
 require_relative "svg/path"
 require_relative "svg/rasterizable"
 Zaniah::SVG.include(Zaniah::SVG::Rasterizable)

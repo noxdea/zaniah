@@ -8,6 +8,8 @@
 - Decode progressive, extended sequential, and multi-scan JPEG images, and decode JPEG images about five times as fast.
 - Honor GIF transparency, reject truncated or oversized GIF frames, and decode animations up to 18 times as fast.
 - Render headless frames about six times as fast with identical pixels.
+- Fix SVG paths that continue after a closepath, zero-length round dashes, coarse curves in enlarged strokes, and `gradientTransform` on bounding-box gradients.
+- Support SVG gradient focal points, `reflect` and `repeat` spreads, gradient inheritance through `href`, and every CSS color name, and paint gradients more than twice as fast.
 
 ## 0.12.4 — 2026-10-02
 

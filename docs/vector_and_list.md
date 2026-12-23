@@ -24,9 +24,11 @@ unsupported and raise `ArgumentError`. Input is bounded to 2 MiB, 10,000 XML
 nodes, 64 levels, and 100,000 path operations; each output texture is limited to
 one megapixel.
 
-SVG gradients support ordered stops, local references, `objectBoundingBox` and
-`userSpaceOnUse` coordinates, and the default pad spread. Other spread methods
-and external references remain unsupported. Masks rasterize within the same
+SVG gradients support `objectBoundingBox` and `userSpaceOnUse` coordinates,
+`gradientTransform`, focal points, the `pad`, `reflect`, and `repeat` spread
+methods, and inheritance from another local gradient through `href`. External
+references remain unsupported. All CSS color names, hexadecimal colors, and
+`rgb()`/`rgba()` are accepted. Masks rasterize within the same
 one-megapixel output limit. Gradient, dashed, and masked shapes are represented
 as a `Vector::Raster` fallback when recording; simple solid outlines remain
 `Vector::Path` commands.
