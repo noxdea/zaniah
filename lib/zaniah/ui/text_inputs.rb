@@ -14,6 +14,7 @@ module Zaniah
         @placeholder, @label, @prefix, @suffix = placeholder&.to_s, label&.to_s, prefix, suffix
         @error, @max_length, @clearable, @disabled = error&.to_s, max_length&.to_i, !!clearable, !!disabled
         @status_kind, @status_message = @error ? :error : :none, @error
+        @viewport = Text::Viewport.new
       end
 
       def value = @buffer.to_s
@@ -67,8 +68,8 @@ module Zaniah
         request_completion if completing? && @completion_query != [value, caret]
         @completion_anchor = if @editor&.layout_node&.bounds && completing?
           point = @editor.offset_to_point(caret)
-          box = @editor.layout_node.bounds
-          Point.new(box.x + point.x, box.y + point.y + 20)
+          origin = @editor.text_origin
+          Point.new(origin.x + point.x, origin.y + point.y + 20)
         end
         selection = @pending_selection || @editor&.selection
         @pending_selection = nil
@@ -82,6 +83,7 @@ module Zaniah
         field.child(content(@prefix, cx)) if @prefix
         @editor = Text.new(value, size: cx.theme.typography.size_md, color: cx.theme.colors.text)
           .placeholder(@placeholder || "", color: cx.theme.colors.text_muted).style(min_width: 16, flex_grow: 1, flex_basis: 0)
+          .scrolled_by(@viewport)
         unless @disabled
           @editor.editable(@buffer).on_change do |text|
             enforce_max_length(text)
@@ -105,10 +107,10 @@ module Zaniah
           field.child(IconButton.new(:close, label: "Clear", size: :sm, variant: :ghost).on_click { clear })
         end
         root = Div.new.gap(cx.theme.spacing[1])
-        root.child(Label.new(@label, size: :sm)) if @label
+        root.child(Label.new(@label, size: :sm).style(flex_shrink: 0)) if @label
         root.child(field)
-        root.child(Label.new(@error, tone: :muted, size: :xs)) if @error
-        root.child(Label.new("#{value.grapheme_clusters.length}/#{@max_length}", tone: :muted, size: :xs)) if @max_length
+        root.child(Label.new(@error, tone: :muted, size: :xs).style(flex_shrink: 0)) if @error
+        root.child(Label.new("#{value.grapheme_clusters.length}/#{@max_length}", tone: :muted, size: :xs).style(flex_shrink: 0)) if @max_length
         root.child(completion_popover(cx)) if completing?
         root
       end
@@ -194,17 +196,34 @@ module Zaniah
     end
 
     class TextArea < TextField
-      def initialize(value = "", rows: 4, **options)
+      def initialize(value = "", rows: 4, max_rows: nil, **options)
         super(value, **options)
-        @rows = Integer(rows)
+        @rows, @max_rows = Integer(rows), max_rows && Integer(max_rows)
         raise ArgumentError, "rows must be positive" unless @rows.positive?
+        raise ArgumentError, "max_rows must not be less than rows" if @max_rows && @max_rows < @rows
       end
 
       def build(cx)
         root = super
-        root.style(min_height: @rows * cx.theme.typography.size_md * cx.theme.typography.line_height_normal)
-        @editor.wrap(:word)
+        line_height = @editor.font_size * 1.4
+        @editor.wrap(:word, line_height: line_height).style(align_self: :stretch, min_height: @rows * line_height)
+        if @max_rows
+          @editor.style(max_height: @max_rows * line_height)
+        elsif @component_style.key?(:height) || @component_style.key?(:max_height)
+          @editor.style(min_height: 0)
+          @editor.parent.style(flex_grow: 1)
+        end
+        if (@scrollable = @viewport.max_offset.y.positive?)
+          scrollbar = Scrollbar.new(@viewport).style(position: :absolute, right: 2, top: 2, bottom: 2)
+          scrollbar.focus_handle.tab_index = nil
+          @editor.parent.child(scrollbar)
+        end
         root
+      end
+
+      def paint(...)
+        super
+        @cx.window.request_frame if @scrollable != @viewport.max_offset.y.positive?
       end
 
       def accessibility_node(_cx) = node(:textbox, label: @label || @placeholder, value: value, states: status_states.merge(multiline: true), actions: @disabled ? [] : %i[focus set_value])

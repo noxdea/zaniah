@@ -1,9 +1,17 @@
 # frozen_string_literal: true
 
+require_relative "scroll_state"
+
 module Zaniah
   class Text < Element
     InlineOverlay = Data.define(:element, :offset, :align)
     BlockOverlay = Data.define(:element, :line, :position, :height)
+
+    # The scroll position of an editor. It outlives the element, which components rebuild
+    # for every frame, and records the caret that it last brought into view.
+    class Viewport < ScrollState
+      attr_accessor :caret
+    end
 
     attr_reader :text, :font_size, :selection, :buffer
 
@@ -118,6 +126,16 @@ module Zaniah
       selectable
     end
 
+    # Clips the text to the element and scrolls it to keep the caret visible.
+    def scrolled_by(viewport)
+      raise ArgumentError, "expected a Text::Viewport" unless viewport.is_a?(Viewport)
+      @viewport = viewport
+      self
+    end
+
+    # Where the text starts in window coordinates, which is outside the element after scrolling.
+    def text_origin = Point.new(@text_bounds.x, @text_bounds.y)
+
     def request_layout(cx)
       @cx = cx
       @text = @buffer.to_s if @buffer
@@ -191,6 +209,37 @@ module Zaniah
 
     def paint(bounds, state, prepaint, cx)
       super
+      return paint_text(bounds, cx) unless @viewport
+      @text_bounds = scroll_to_caret(bounds, cx)
+      return paint_text(@text_bounds, cx) if @viewport.max_offset == Point.new(0, 0)
+      cx.scene.clip(bounds) { paint_text(@text_bounds, cx) }
+    end
+
+    private
+
+    def scroll_to_caret(bounds, cx)
+      rows = @paragraph ? @paragraph.lines.map(&:layout) : [@line]
+      wrapped = @paragraph && @wrap != :none
+      content = Size.new(wrapped ? bounds.width : rows.map(&:width).max + 1, @paragraph ? @paragraph.height : bounds.height)
+      @viewport.update(content_size: content, viewport_size: Size.new(bounds.width, bounds.height))
+      caret = [@selection&.head, @text.bytesize, @buffer&.composition&.text, bounds.width, bounds.height] if cx.dispatcher.focused.equal?(@focus_handle) && @focus_handle
+      if caret ? caret != @viewport.caret : !wrapped
+        point = point_at(caret ? caret_offset : 0)
+        height = @paragraph ? @paragraph.lines.first.height : bounds.height
+        @viewport.scroll_rect(Bounds.new(point.x, point.y, 1, height))
+      end
+      @viewport.caret = caret
+      if @viewport.max_offset.y.positive?
+        on_scroll_wheel { |event, context| @viewport.scroll_by(Point.new(0, event.delta.y)); context.window.request_frame }
+      else
+        @handlers.delete(:scroll_wheel)
+      end
+      Bounds.new(bounds.x - @viewport.offset.x, bounds.y - @viewport.offset.y, bounds.width, bounds.height)
+    end
+
+    def caret_offset = @selection.head + (@buffer&.composition&.selection&.first || 0)
+
+    def paint_text(bounds, cx)
       color = if @placeholder && @text.empty? && !@buffer&.composition
         @placeholder_color || cx.theme.colors.text_muted
       else
@@ -218,8 +267,6 @@ module Zaniah
         end
       end
     end
-
-    private
 
     def display_text
       value = @buffer&.composition ? @buffer.preview(@selection.head) : @text
@@ -460,8 +507,7 @@ module Zaniah
     end
 
     def paint_caret(bounds, cx)
-      offset = @selection.head + (@buffer.composition&.selection&.first || 0)
-      point = point_at(offset)
+      point = point_at(caret_offset)
       height = @paragraph ? @paragraph.lines.first.height : [@font_size * 1.4, @line ? @line.ascent + @line.descent : 0].max
       opacity = 1.0
       unless cx.theme.motion.reduced?

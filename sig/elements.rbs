@@ -99,6 +99,11 @@ module Zaniah
   class Div < Element
   end
   class Text < Element
+    class Viewport < ScrollState
+      attr_accessor caret: Array[untyped]?
+    end
+    def scrolled_by: (Viewport viewport) -> self
+    def text_origin: () -> Point
     class InlineOverlay < Data
       attr_reader element: _Renderable
       attr_reader offset: Integer

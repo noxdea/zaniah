@@ -68,7 +68,7 @@ same item value as `on_select`.
 | L2 | `MenuBar` | `(menus)` or `.from(app.menu_bar)` | declarative menu model or legacy pairs | menubar |
 | L2 | `Dropdown` | `(label, items:, value:)`; `on_change` | menu-backed | button |
 | L2 | `TextField` | `(value, placeholder:, label:, prefix:, suffix:, error:, max_length:, clearable:)`; `status(kind, message:)`, `completion(provider)` | IME, selection, counter, validation, token completion | textbox |
-| L2 | `TextArea` | TextField plus `rows:` | multiline/wrapped | textbox/multiline |
+| L2 | `TextArea` | TextField plus `rows:`, `max_rows:` | multiline/wrapped | textbox/multiline |
 | L2 | `SearchInput` | TextField options | search + clear icons | searchbox |
 | L2 | `PasswordInput` | TextField options | masked display | textbox |
 | L2 | `NumberInput` | TextField plus `min:`, `max:`, `step:`; `increment`, `decrement` | numeric | textbox |
@@ -115,6 +115,10 @@ same item value as `on_select`.
 | L5 | `Form` | `field`, `on_change`, `on_submit`, `values`, `valid?` | validates before submit | form |
 | L5 | `CodeEditor` | `(value, buffer:, highlighter:, wrap:, language:, line_numbers:, read_only:)`; `on_change` | viewport-only multiline editor with syntax scopes and Tab indentation | textbox |
 | L5 | `RichText` | `(runs, selectable:, editable:, writing_mode:, text_orientation:)`; `apply`, `insert`, `delete`, `replace`, `append`, `insert_embed`, `paragraph_style` | styled editing, inline embeds, ruby, vertical text, IME, range selection and caret | text/textbox |
+
+Text that is longer than a text input scrolls with the caret. `TextArea` shows `rows`
+lines, grows with its text, and scrolls with a scrollbar once it reaches `max_rows`
+or a height that you set with `h`.
 
 All input components are keyboard operable. Disabled controls remain visible but are
 removed from focus traversal. Overlay components close on Esc; modal overlays restore

@@ -253,7 +253,7 @@ module Zaniah
       def clear: () -> self
     end
     class TextArea < TextField
-      def initialize: (?untyped value, ?rows: Integer, **untyped options) -> void
+      def initialize: (?untyped value, ?rows: Integer, ?max_rows: Integer?, **untyped options) -> void
     end
     class SearchInput < TextField
     end
