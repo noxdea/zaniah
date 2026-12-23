@@ -137,17 +137,22 @@ module Zaniah
 
       def build(cx)
         return Div.new.style(display: :none) unless @visible
-        box = Placement.place(@anchor, @panel_size, viewport(cx), side: @side)
-        panel = Anchored.new(anchor: Point.new(box.x, box.y)).w(box.width).h(box.height)
-          .p(cx.theme.spacing[3]).bg(cx.theme.colors.surface).border(1)
-          .border_color(cx.theme.colors.border).rounded(cx.theme.radii[:md])
-          .style(shadows: cx.theme.shadows[:md], z_index: Scene::LAYER_POPUP)
-          .on_mouse_down { true }.child(@content)
-        Overlay.new.style(z_index: Scene::LAYER_POPUP - 1).on_mouse_down { |event, context| dismiss(event, context) }.child(panel)
+        Overlay.new.style(z_index: Scene::LAYER_POPUP - 1).on_mouse_down { |event, context| dismiss(event, context) }
+          .child(panel(cx).on_mouse_down { true })
       end
 
       def tui_cells(*) = "┌ #{@content.respond_to?(:tui_cells) ? @content.tui_cells : "popover"} ┐"
       def accessibility_node(cx) = @open && node(:group, children: [@content.accessibility_node(cx)].compact)
+
+      private
+
+      def panel(cx)
+        box = Placement.place(@anchor, @panel_size, viewport(cx), side: @side)
+        Anchored.new(anchor: Point.new(box.x, box.y)).w(box.width).h(box.height)
+          .p(cx.theme.spacing[3]).bg(cx.theme.colors.surface).border(1)
+          .border_color(cx.theme.colors.border).rounded(cx.theme.radii[:md])
+          .style(shadows: cx.theme.shadows[:md], z_index: Scene::LAYER_POPUP).child(@content)
+      end
     end
 
     class Tooltip < Popover
@@ -156,9 +161,11 @@ module Zaniah
         super(nil, height: 32, width: [@text.length * 8 + 20, 80].max, modal: false, **options)
       end
 
+      # A tooltip only shows text, so pointer events reach the element below it.
       def build(cx)
+        return Div.new.style(display: :none) unless @visible
         @content = Label.new(@text, size: :sm)
-        super
+        Overlay.new.style(z_index: Scene::LAYER_POPUP - 1).child(panel(cx))
       end
 
       def tui_cells(*) = @text

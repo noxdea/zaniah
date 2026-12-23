@@ -25,6 +25,7 @@
 - Keep long text inside `TextField` and `TextArea` and scroll it with the caret, instead of drawing it over the neighboring elements.
 - Show `rows` lines in a `TextArea`, grow it up to `max_rows`, and scroll beyond that or beyond a fixed height.
 - Draw `UI::Grid` cells directly below the frozen rows. They were one header height too low, so a click selected the row below the visible one.
+- Let clicks, hovers, and scrolling reach the elements below a tooltip. The first click on a button that showed its tooltip was lost.
 - Draw text in native windows whose `text_system` was not assigned, instead of leaving the text out without a message.
 
 ## 0.12.4 — 2026-10-02

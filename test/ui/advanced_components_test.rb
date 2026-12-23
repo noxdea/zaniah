@@ -123,4 +123,22 @@ class AdvancedComponentsTest < Minitest::Test
     @window.input(T::Input::TextInput.new("b"))
     assert_equal "ba", editor.value
   end
+
+  def test_click_reaches_the_element_under_its_shown_tooltip
+    now = 0.0
+    clicks = 0
+    window = Zaniah::Platform::Headless::Window.new(width: 200, height: 120, clock: -> { now })
+    window.draw { Zaniah::Div.new.w(80).h(30).tooltip("Delete").on_click { clicks += 1 } }
+    window.tick
+    point = Zaniah::Point.new(20, 15)
+    window.input(Zaniah::Input::MouseMove.new(point, []))
+    window.tick
+    now = 1.0
+    window.tick
+    assert window.tooltip_state[:shown]
+    window.input(Zaniah::Input::MouseDown.new(point, :left, [], 1))
+    window.tick
+    window.input(Zaniah::Input::MouseUp.new(point, :left, []))
+    assert_equal 1, clicks
+  end
 end
