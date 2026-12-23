@@ -2,6 +2,7 @@
 
 module Zaniah
   MinMax = Data.define(:min, :max)
+  AutoRepeat = Data.define(:mode, :tracks)
 
   Length = Data.define(:value, :unit) do
     def resolve(available, rem: 16)

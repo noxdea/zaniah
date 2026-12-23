@@ -14,10 +14,15 @@ module Zaniah
       def initialize(rem: 16) = @rem = rem
 
       def compute(root, width:, height:, x: 0, y: 0)
+        @sizes = {}.compare_by_identity
         layout(root, x, y, width, height, width, height)
         root.bounds
       end
-      def measure(node, width:, height:) = natural_size(node, width, height)
+
+      def measure(node, width:, height:)
+        @sizes = {}.compare_by_identity
+        natural_size(node, width, height)
+      end
 
       private
 
@@ -75,7 +80,16 @@ module Zaniah
         size.clamp(min, [min, max].max)
       end
 
-      def natural_size(node, available_w, available_h)
+      # Row and grid items are measured once at their natural width and again at their
+      # final width. Remembering both keeps nested rows from multiplying that work.
+      def item_size(node, available_w, available_h, fixed_w = nil)
+        return natural_size(node, available_w, available_h, fixed_w) if node.measure || node.children.empty?
+        (@sizes[node] ||= {})[[available_w, available_h, fixed_w]] ||= natural_size(node, available_w, available_h, fixed_w)
+      end
+
+      # With +fixed_w+, the parent has already settled the border-box width, and
+      # only the height that the content needs at that width is open.
+      def natural_size(node, available_w, available_h, fixed_w = nil)
         style = node.style
         s = style.to_h
         return [0, 0] if s[:display] == :none
@@ -84,7 +98,7 @@ module Zaniah
             !s[:padding_start] && !s[:padding_end] && !s[:border_start] && !s[:border_end] &&
             s[:min_width] == 0 && s[:min_height] == 0 &&
             s[:max_width] == Float::INFINITY && s[:max_height] == Float::INFINITY
-          return [resolve_length(s[:width], available_w, 0), resolve_length(s[:height], available_h, 0)]
+          return [fixed_w || resolve_length(s[:width], available_w, 0), resolve_length(s[:height], available_h, 0)]
         end
         padding, border = uniform_edge(style, :padding), uniform_edge(style, :border)
         if padding && border
@@ -94,7 +108,7 @@ module Zaniah
           b = resolve_edges(style, :border, available_w).map { |edge| edge == :auto ? 0 : edge }
           padding_w, padding_h = p[1] + p[3] + b[1] + b[3], p[0] + p[2] + b[0] + b[2]
         end
-        w = resolve_length(s[:width], available_w)
+        w = fixed_w || resolve_length(s[:width], available_w)
         h = resolve_length(s[:height], available_h)
         if s[:aspect_ratio]
           ratio = Float(s[:aspect_ratio])
@@ -103,18 +117,66 @@ module Zaniah
           w = h * ratio if h && !w
         end
         if node.measure
-          measured = node.measure.call([available_w - padding_w, 0].max, [available_h - padding_h, 0].max)
+          outer = fixed_w || (s[:max_width] == Float::INFINITY ? available_w : clamp_value(s, :width, available_w, available_w))
+          measured = node.measure.call([outer - padding_w, 0].max, [available_h - padding_h, 0].max)
           w ||= measured[0] + padding_w
           h ||= measured[1] + padding_h
           node.baseline = measured[2] || measured[1]
         elsif !node.children.empty? && (!w || !h)
-          sizes = node.children.reject { |c| c.style[:position] == :absolute || c.style[:display] == :none }.map { |c| natural_size(c, available_w, available_h) }
-          row = s[:flex_direction].to_s.start_with?("row")
-          gap = resolve_length(s[:gap], available_w, 0) * [sizes.length - 1, 0].max
-          w ||= (row ? sizes.sum(&:first) + gap : sizes.map(&:first).max || 0) + padding_w
-          h ||= (row ? sizes.map(&:last).max || 0 : sizes.sum(&:last) + gap) + padding_h
+          inner_w = [clamp_value(s, :width, w || available_w, available_w) - padding_w, 0].max
+          inner_h = [(h || available_h) - padding_h, 0].max
+          flow = node.children.reject { |child| child.style[:position] == :absolute || child.style[:display] == :none }
+          content = s[:display] == :grid ? grid_content_size(node, flow, inner_w, inner_h, w) : flow_content_size(s, flow, inner_w, inner_h, w)
+          w ||= content[0] + padding_w
+          h ||= content[1] + padding_h
         end
         [clamp_value(s, :width, w || padding_w, available_w), clamp_value(s, :height, h || padding_h, available_h)]
+      end
+
+      def flow_content_size(s, flow, inner_w, inner_h, definite)
+        return [0, 0] if flow.empty?
+        row = s[:flex_direction].to_s.start_with?("row")
+        gap = resolve_length(s[:gap], inner_w, 0)
+        width = height = 0
+        flow.each do |child|
+          margins = child_margins(child, inner_w)
+          child_w, child_h = if row
+            item_size(child, inner_w, inner_h)
+          else
+            natural_size(child, inner_w, inner_h, definite && stretched_width(child, s, margins, inner_w))
+          end
+          child_w += edge_sum(margins, 1, 3)
+          child_h += edge_sum(margins, 0, 2)
+          width = row ? width + child_w : [width, child_w].max
+          height = row ? [height, child_h].max : height + child_h
+        end
+        gaps = gap * (flow.length - 1)
+        return [width, height + gaps] unless row
+        width += gaps
+        return [width, height] if width <= inner_w && flow.all? { |child| child.style[:flex_basis] == :auto }
+        lines = flow_lines(flow, s, inner_w, inner_h, gap)
+        width = inner_w if lines.length > 1
+        [width, lines.sum { |line| line.map { |item| item[:cross] + edge_sum(item[:margins], 0, 2) }.max } + gap * (lines.length - 1)]
+      end
+
+      def child_margins(child, available)
+        style = child.style.to_h
+        return ZERO_EDGES if style[:margin] == 0 && !style[:margin_top] && !style[:margin_right] && !style[:margin_bottom] &&
+          !style[:margin_left] && !style[:margin_start] && !style[:margin_end]
+        resolve_edges(child.style, :margin, available)
+      end
+
+      def edge_sum(edges, first, second)
+        first, second = edges[first], edges[second]
+        (first == :auto ? 0 : first) + (second == :auto ? 0 : second)
+      end
+
+      # The width a column gives a stretched child, or nil when the child keeps its own.
+      def stretched_width(child, parent_style, margins, width)
+        style = child.style.to_h
+        align = style[:align_self] == :auto ? parent_style[:align_items] : style[:align_self]
+        return unless align == :stretch && style[:width] == :auto && parent_style[:flex_wrap] == :nowrap
+        [width - edge_sum(margins, 1, 3), 0].max unless margins[1] == :auto || margins[3] == :auto
       end
 
       def uniform_edge(style, name)
@@ -168,35 +230,14 @@ module Zaniah
         reverse = s[:flex_direction].to_s.end_with?("reverse")
         main_size, cross_size = row ? [content.width, content.height] : [content.height, content.width]
         before, after, cross_before, cross_after = row ? [3, 1, 0, 2] : [0, 2, 3, 1]
-        main_dimension, cross_dimension = row ? [:width, :height] : [:height, :width]
+        cross_dimension = row ? :height : :width
         gap = resolve_length(s[:gap], main_size, 0)
         flow = flow.reject { |child| child.style.to_h[:display] == :none && hide(child, node.bounds.x, node.bounds.y) }
         if s[:flex_wrap] == :nowrap && s[:justify_content] == :start && s[:align_items] == :stretch &&
             layout_simple_flow(flow, content, row, reverse, main_size, cross_size, cross_dimension, gap)
           return
         end
-        items = flow.map do |child|
-          style = child.style.to_h
-          nw, nh = natural_size(child, content.width, content.height)
-          basis = style[:flex_basis]
-          base = resolve_length(basis, main_size, row ? nw : nh)
-          margins = resolve_edges(child.style, :margin, content.width)
-          size = basis == :auto ? base : clamp_size(child, main_dimension, base, main_size)
-          {node: child, base: base, size: size,
-           cross: row ? nh : nw, margins: margins, style: style}
-        end
-        lines = [[]]
-        occupied = 0
-        items.each do |item|
-          margin = item[:margins].values_at(before, after).sum { |v| v == :auto ? 0 : v }
-          required = item[:size] + margin
-          if s[:flex_wrap] == :wrap && !lines.last.empty? && occupied + gap + required > main_size
-            lines << []
-            occupied = 0
-          end
-          occupied += (lines.last.empty? ? 0 : gap) + required
-          lines.last << item
-        end
+        lines = flow_lines(flow, s, content.width, content.height, gap)
         cross_cursor = 0
         lines.each do |line|
           next if line.empty?
@@ -204,7 +245,6 @@ module Zaniah
             margins = item[:margins]
             (margins[before] == :auto ? 0 : margins[before]) + (margins[after] == :auto ? 0 : margins[after])
           end
-          distribute_space(line, main_size - gap * (line.length - 1) - fixed_margin, main_dimension)
           free = main_size - line.sum { |i| i[:size] } - fixed_margin - gap * (line.length - 1)
           autos = line.sum { |i| i[:margins].values_at(before, after).count(:auto) }
           auto_margin = autos.positive? ? [free, 0].max / autos : 0
@@ -264,6 +304,39 @@ module Zaniah
         end
       end
 
+      # Splits children into lines and settles their main sizes. A row item that ends up
+      # narrower than it measured is measured again, because its content may wrap.
+      def flow_lines(flow, s, width, height, gap)
+        row = s[:flex_direction].to_s.start_with?("row")
+        main_size, main_dimension, before, after = row ? [width, :width, 3, 1] : [height, :height, 0, 2]
+        items = flow.map do |child|
+          style = child.style.to_h
+          margins = child_margins(child, width)
+          nw, nh = row ? item_size(child, width, height) : natural_size(child, width, height, stretched_width(child, s, margins, width))
+          basis = style[:flex_basis]
+          base = resolve_length(basis, main_size, row ? nw : nh)
+          size = basis == :auto ? base : clamp_size(child, main_dimension, base, main_size)
+          {node: child, base: base, size: size, natural: nw,
+           cross: row ? nh : nw, margins: margins, style: style}
+        end
+        lines = [[]]
+        occupied = 0
+        items.each do |item|
+          required = item[:size] + edge_sum(item[:margins], before, after)
+          if s[:flex_wrap] == :wrap && !lines.last.empty? && occupied + gap + required > main_size
+            lines << []
+            occupied = 0
+          end
+          occupied += (lines.last.empty? ? 0 : gap) + required
+          lines.last << item
+        end
+        lines.each do |line|
+          distribute_space(line, main_size - gap * [line.length - 1, 0].max - line.sum { |item| edge_sum(item[:margins], before, after) }, main_dimension)
+          next unless row
+          line.each { |item| item[:cross] = item_size(item[:node], width, height, item[:size]).last if item[:size] < item[:natural] - 0.01 }
+        end
+      end
+
       def layout_simple_flow(flow, content, row, reverse, main_size, cross_size, cross_dimension, gap)
         styles = flow.map { |child| child.style.to_h }
         return false unless styles.all? do |style|
@@ -277,8 +350,11 @@ module Zaniah
         end
 
         bases, crosses = flow.map do |child|
-          width, height = natural_size(child, content.width, content.height)
-          row ? [width, height] : [height, width]
+          if row
+            item_size(child, content.width, content.height)
+          else
+            natural_size(child, content.width, content.height, (content.width if child.style.to_h[:width] == :auto)).reverse
+          end
         end.transpose
         bases ||= []
         crosses ||= []
@@ -303,6 +379,7 @@ module Zaniah
           cross = style[cross_dimension] == :auto ? cross_size : crosses[index]
           main_position = reverse ? main_size - cursor - size : cursor
           if row
+            natural_size(child, content.width, content.height, size) if child.measure && size < bases[index] - 0.01
             layout(child, content.x + main_position, content.y, size, cross, content.width, content.height, false)
           else
             layout(child, content.x, content.y + main_position, cross, size, content.width, content.height, false)
@@ -314,9 +391,10 @@ module Zaniah
 
       def layout_absolute_children(children, content)
         children.each do |child|
-          nw, nh = natural_size(child, content.width, content.height)
           cs = child.style
           left, right = resolve_length(cs[:left], content.width), resolve_length(cs[:right], content.width)
+          inset_width = [content.width - left - right, 0].max if left && right && cs[:width] == :auto
+          nw, nh = natural_size(child, content.width, content.height, inset_width)
           top, bottom = resolve_length(cs[:top], content.height), resolve_length(cs[:bottom], content.height)
           cw = resolve_length(cs[:width], content.width, left && right ? content.width - left - right : nw)
           ch = resolve_length(cs[:height], content.height, top && bottom ? content.height - top - bottom : nh)

@@ -9,7 +9,12 @@ module Zaniah
     def minmax(min, max) = MinMax.new(min, max)
 
     def repeat(count, track)
-      raise ArgumentError, "repeat count must be a positive integer" unless count.is_a?(Integer) && count.positive?
+      if %i[auto_fill auto_fit].include?(count)
+        tracks = [track].flatten.freeze
+        raise ArgumentError, "automatic repetition needs a track" if tracks.empty?
+        return AutoRepeat.new(count, tracks)
+      end
+      raise ArgumentError, "repeat count must be a positive integer, auto_fill, or auto_fit" unless count.is_a?(Integer) && count.positive?
       Array.new(count, track)
     end
   end

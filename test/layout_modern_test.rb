@@ -48,6 +48,66 @@ class LayoutModernTest < Minitest::Test
     assert_equal 100, auto.bounds.x
   end
 
+  def test_wrapped_and_grid_containers_grow_to_fit_their_content
+    boxes = ->(count) { Array.new(count) { node({width: 90, height: 20}) } }
+    wrapped = node({flex_direction: :row, flex_wrap: :wrap, gap: 8, padding: 4}, *boxes.call(5))
+    grid = node({display: :grid, grid_template_columns: T.repeat(2, T.fr(1)), gap: 8}, *boxes.call(5))
+    footer = node({height: 10})
+    compute(node({}, wrapped, grid, footer), 300)
+
+    assert_equal [0, 56], [wrapped.bounds.y, wrapped.bounds.height]
+    assert_equal [56, 76], [grid.bounds.y, grid.bounds.height]
+    assert_equal 132, footer.bounds.y
+  end
+
+  def test_text_height_follows_the_width_the_text_receives
+    card = ->(style, *siblings) { node({padding: 10, **style}, *siblings, text(300)) }
+    column = card.call({})
+    limited = card.call({max_width: 120, align_self: :start})
+    row = card.call({flex_direction: :row, gap: 10}, node({width: 50, height: 10, flex_shrink: 0}))
+    cells = Array.new(2) { card.call({}) }
+    grid = node({display: :grid, grid_template_columns: [T.px(80), T.fr(1)]}, *cells)
+    inset = node({margin: 20}, text(300))
+    compute(node({}, column, limited, row, grid, inset), 220)
+
+    assert_equal [40, 50, 50, 70, 20], [column, limited, row, grid, inset].map { |item| item.bounds.height }
+    assert_equal 230, inset.bounds.y
+  end
+
+  def test_automatic_repetition_fits_columns_to_the_width
+    track = T.minmax(T.px(100), T.fr(1))
+    widths = lambda do |width, count, columns|
+      items = Array.new(count) { node({height: 20}) }
+      compute(node({}, node({display: :grid, grid_template_columns: columns, gap: 10}, *items)), width)
+      items.map { |item| [item.bounds.x, item.bounds.y, item.bounds.width] }
+    end
+
+    assert_equal [[0, 0, 90], [0, 30, 90]], widths.call(90, 2, T.repeat(:auto_fill, T.minmax(T.px(90), T.fr(1))))
+    assert_equal [[0, 0, 209], [0, 30, 209]], widths.call(209, 2, T.repeat(:auto_fill, track))
+    assert_equal [[0, 0, 100], [110, 0, 100], [0, 30, 100]], widths.call(210, 3, T.repeat(:auto_fill, track))
+    assert_equal [[0, 0, 100], [110, 0, 100]], widths.call(430, 2, T.repeat(:auto_fill, track))
+    assert_equal [[0, 0, 210], [220, 0, 210]], widths.call(430, 2, T.repeat(:auto_fit, track))
+    assert_equal [[0, 0, 40], [50, 0, 380]], widths.call(430, 2, [T.px(40), T.repeat(:auto_fit, track)])
+
+    assert_raises(ArgumentError) { T.repeat(:auto_fill, []) }
+    [T.repeat(:auto_fill, T.fr(1)), T.repeat(:auto_fill, :auto), [T.repeat(:auto_fill, track)] * 2, [T.fr(1), T.repeat(:auto_fit, track)]].each do |columns|
+      assert_raises(ArgumentError) { widths.call(300, 1, columns) }
+    end
+  end
+
+  def test_minmax_tracks_grow_to_their_fixed_maximum
+    tracks = grid([T.minmax(T.px(50), T.px(80)), T.minmax(T.px(50), T.px(200))], 200, 100, 2)
+    assert_equal [80, 120], tracks.children.map { |child| child.bounds.width }
+  end
+
+  def test_deeply_nested_rows_are_measured_in_reasonable_time
+    measured = 0
+    tree = T::Layout::Node.new(measure: ->(width, _height) { measured += 1; [[width, 5_000].min, 10] })
+    30.times { tree = node({flex_direction: :row}, node({width: 5, height: 5}), tree) }
+    compute(tree, 900)
+    assert_operator measured, :<, 2_000
+  end
+
   def test_aspect_ratio_and_logical_edges
     child = T::Layout::Node.new(style: {width: 80, aspect_ratio: 2})
     root = T::Layout::Node.new(style: {padding_start: 10, padding_end: 20, direction: :rtl}, children: [child])
@@ -108,6 +168,14 @@ class LayoutModernTest < Minitest::Test
   end
 
   private
+
+  def node(style, *children) = T::Layout::Node.new(style: style, children: children)
+  def compute(root, width) = T::Layout::Engine.new.compute(root, width: width, height: 10_000)
+
+  # Content that needs +length+ pixels in one line, and wraps into 10 pixel lines.
+  def text(length)
+    T::Layout::Node.new(measure: ->(width, _height) { [[length, width].min, (length / width.to_f).ceil * 10] })
+  end
 
   def grid(columns, width, height, count, **style)
     T::Layout::Node.new(style: {display: :grid, grid_template_columns: columns, **style},

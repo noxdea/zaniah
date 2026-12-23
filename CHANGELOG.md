@@ -18,6 +18,9 @@
 - Fix a crash on macOS after a file watcher is garbage collected without being closed, and stop its event stream.
 - Explain how to install the `fiddle` gem when native windows, displays, or file watching need it and it is missing.
 - Release GPU textures of images that are no longer drawn, keeping up to 256 MB of recently drawn ones on each device.
+- Fit as many grid columns as the width allows with `repeat(:auto_fill, track)` and `repeat(:auto_fit, track)`.
+- Give wrapping rows and grids the height of all their lines, and measure wrapped text at the width it receives. Text and later elements no longer overlap in padded cards, rows beside an icon, grid cells, and `max_width` boxes. Layouts that added a height to work around this may now be taller.
+- Count the margins of children in the size of their container, and grow `minmax` tracks up to a fixed maximum.
 - Draw `UI::Grid` cells directly below the frozen rows. They were one header height too low, so a click selected the row below the visible one.
 - Draw text in native windows whose `text_system` was not assigned, instead of leaving the text out without a message.
 

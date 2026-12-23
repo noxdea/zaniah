@@ -15,3 +15,4 @@ Support explicit rows and columns, row-first auto placement, integer and range p
 ## Consequences
 
 Common application layouts are covered with a tractable engine. Deferred CSS features require an explicit later extension.
+[ADR 023](023-content-sized-layout.md) adds automatic repetition.

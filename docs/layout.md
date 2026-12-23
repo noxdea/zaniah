@@ -15,7 +15,30 @@ Zaniah::Div.new.style(
 ```
 
 Place an item with `grid_column: 2` or span inclusive tracks with
-`grid_column: 1..3`. Named areas and `auto-fit`/`auto-fill` are not supported.
+`grid_column: 1..3`. A `minmax` track with two fixed limits grows up to its
+maximum when there is space. Named areas are not supported.
+
+Use `repeat(:auto_fill, track)` to fit as many columns as the width allows, for
+example for a gallery of cards. The track needs a fixed minimum or maximum:
+
+```ruby
+Zaniah::Div.new.style(
+  display: :grid,
+  grid_template_columns: repeat(:auto_fill, minmax(px(220), fr(1))),
+  gap: 12
+).children(cards)
+```
+
+`:auto_fill` keeps empty columns, so a few cards stay narrow. `:auto_fit` removes
+them, so the cards share the whole row. A template can hold one automatic
+repetition, beside other tracks of a fixed size.
+
+## Content size
+
+A container without a height is as tall as its content, including the lines of a
+wrapping row (`flex_wrap: :wrap`) and the rows of a grid. Text is measured at the
+width that it receives, after padding, margins, `max_width`, sibling items, and
+grid columns are taken into account.
 
 `UI::PaneGrid` turns a rectangular matrix into independently resizable rows and
 columns. Each non-empty cell is a `PaneGrid::Pane`, an `id`/`content` hash, or

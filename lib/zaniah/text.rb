@@ -146,7 +146,8 @@ module Zaniah
         available = @style[@writing_mode == :vertical_rl ? :height : :width]
         available = available.resolve(extent) if available.is_a?(Length)
         available = extent unless available.is_a?(Numeric)
-        @paragraph = overlays ? nil : paragraph(value, available, cx.text_system)
+        paragraphs = Hash.new { |cache, limit| cache[limit] = paragraph(value, limit, cx.text_system) }
+        @paragraph = overlays ? nil : paragraphs[available]
       end
       overlay_nodes = overlay_elements.to_h do |element|
         node = element.request_layout(cx)
@@ -174,7 +175,7 @@ module Zaniah
           @paragraph = if overlays
             overlay_paragraph(value, limit, cx.text_system, overlay_nodes, overlay_styles)
           else
-            paragraph(value, limit, cx.text_system)
+            paragraphs[limit]
           end
           position_overlay_nodes(overlay_nodes, overlay_styles) if overlays
           [@paragraph.width, @paragraph.height, @paragraph.lines.first&.layout&.ascent || @font_size]

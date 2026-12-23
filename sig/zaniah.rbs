@@ -79,6 +79,12 @@ module Zaniah
     def self.new: (dimension | :auto min, dimension | :auto max) -> MinMax
                 | (min: dimension | :auto, max: dimension | :auto) -> MinMax
   end
+  class AutoRepeat < Data
+    attr_reader mode: :auto_fill | :auto_fit
+    attr_reader tracks: Array[dimension | MinMax]
+    def self.new: (:auto_fill | :auto_fit mode, Array[dimension | MinMax] tracks) -> AutoRepeat
+                | (mode: :auto_fill | :auto_fit, tracks: Array[dimension | MinMax]) -> AutoRepeat
+  end
   class DevicePixels < Data
     attr_reader value: Numeric
     def self.new: (Numeric value) -> DevicePixels
@@ -92,6 +98,7 @@ module Zaniah
     def fr: (Numeric value) -> Length
     def minmax: (dimension | :auto min, dimension | :auto max) -> MinMax
     def repeat: [T] (Integer count, T track) -> Array[T]
+              | (:auto_fill | :auto_fit count, dimension | MinMax | Array[dimension | MinMax] track) -> AutoRepeat
   end
   extend LengthUnits
 
