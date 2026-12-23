@@ -182,7 +182,7 @@ module Zaniah
       end
 
       def build(cx)
-        content = @image ? Image.new(@image).w_full.h_full : Text.new(initials, size: @size * 0.38, color: cx.theme.colors.accent_text)
+        content = @image ? Image.new(@image).fit(:cover).w_full.h_full.rounded(@size / 2) : Text.new(initials, size: @size * 0.38, color: cx.theme.colors.accent_text)
         Div.new.w(@size).h(@size).items_center.justify_center.overflow_hidden
           .bg(cx.theme.colors.accent).rounded(cx.theme.radii[:full]).child(content)
       end

@@ -26,6 +26,8 @@
 - Show `rows` lines in a `TextArea`, grow it up to `max_rows`, and scroll beyond that or beyond a fixed height.
 - Draw `UI::Grid` cells directly below the frozen rows. They were one header height too low, so a click selected the row below the visible one.
 - Let clicks, hovers, and scrolling reach the elements below a tooltip. The first click on a button that showed its tooltip was lost.
+- Crop or letterbox images with `Image#fit(:cover)` and `fit(:contain)`, derive the missing side from the image, and clip images to `rounded` corners.
+- Draw `UI::Avatar` images round and in proportion. They were stretched to a square and covered the round background.
 - Draw text in native windows whose `text_system` was not assigned, instead of leaving the text out without a message.
 
 ## 0.12.4 — 2026-10-02

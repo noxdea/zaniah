@@ -145,6 +145,7 @@ module Zaniah
     def self.from_bytes: (String bytes, ?format: :auto | :png | :jpeg | :jpg | :gif) -> Image
     attr_reader frames: Array[GIF::Frame]?
     attr_reader texture: GPU::Texture
+    def fit: (:fill | :contain | :cover mode) -> self
   end
   class Canvas < Element
     def initialize: () { (Bounds, FrameContext) -> void } -> void

@@ -9,6 +9,21 @@ image = Zaniah::Image.from_bytes(File.binread("photo.jpg"))
 explicit = Zaniah::Image.from_bytes(bytes, format: :jpeg)
 ```
 
+An image fills its bounds, which stretches it when the proportions differ. `fit`
+keeps them:
+
+```ruby
+Zaniah::Image.new("photo.jpg").fit(:cover).w(240).h(160).rounded(12)
+Zaniah::Image.new("logo.png").fit(:contain).w(120)
+```
+
+`:cover` crops what does not fit, and `:contain` shows the whole image. With only
+a width or only a height, both derive the other from the image. `rounded` clips the
+corners. Rounded images, and fitted ones up to 65,536 device pixels, are averaged down
+smoothly; larger fitted ones draw the nearest pixel. A new size of a rounded image
+costs time in proportion to its area, so avoid it on large images that change size
+every frame. Above one megapixel, corners stay square.
+
 PNG decoding covers every standard color type and bit depth, including indexed
 color, `tRNS` transparency, and Adam7 interlacing. 16-bit samples are scaled to
 8 bits. Color-management chunks such as `gAMA` and `iCCP` are ignored.
