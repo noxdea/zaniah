@@ -17,6 +17,7 @@
 - Keep the `CodeEditor` caret in view during keyboard movement and line insertion, stop vertical movement and undo from splitting characters, and keep the clipboard when cutting without a selection.
 - Fix a crash on macOS after a file watcher is garbage collected without being closed, and stop its event stream.
 - Explain how to install the `fiddle` gem when native windows, displays, or file watching need it and it is missing.
+- Release GPU textures of images that are no longer drawn, keeping up to 256 MB of recently drawn ones on each device.
 
 ## 0.12.4 — 2026-10-02
 

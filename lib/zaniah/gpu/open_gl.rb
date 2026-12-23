@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "instance_packing"
+require_relative "texture_cache"
 require_relative "../ffi/library"
 
 module Zaniah
@@ -98,7 +99,8 @@ module Zaniah
       GLSL
 
       def initialize(window, library:, resolver: nil)
-        @window, @library, @resolver, @functions, @textures = window, library, resolver, {}, {}
+        @window, @library, @resolver, @functions = window, library, resolver, {}
+        @textures = TextureCache.new { |entry| gl(:glDeleteTextures, [I, P], V, 1, [entry[0]].pack("I")) }
         window.make_current
         version = gl(:glGetString, [I], P, 0x1F02).to_s
         raise Error, "OpenGL 3.3 required (#{version})" if version.to_f < 3.3
@@ -203,23 +205,23 @@ module Zaniah
         # Capture only when requested; glReadPixels is otherwise an avoidable stall.
         @last_scene, @last_clear = scene, clear
         @captured_pixels = read_pixels if capture
+        @textures.finish_frame
         @window.swap_buffers
       end
 
       def native_texture(texture)
-        entry = @textures[texture]
-        unless entry
-          entry = @textures[texture] = [generate(:glGenTextures), nil]
-          gl(:glBindTexture, [I, I], V, 0x0DE1, entry[0])
+        entry = @textures.fetch(texture) do
+          name = generate(:glGenTextures)
+          gl(:glBindTexture, [I, I], V, 0x0DE1, name)
           gl(:glTexParameteri, [I] * 3, V, 0x0DE1, 0x2801, 0x2600)
           gl(:glTexParameteri, [I] * 3, V, 0x0DE1, 0x2800, 0x2600)
           gl(:glTexParameteri, [I] * 3, V, 0x0DE1, 0x2802, 0x812F)
           gl(:glTexParameteri, [I] * 3, V, 0x0DE1, 0x2803, 0x812F)
           gl(:glPixelStorei, [I, I], V, 0x0CF5, 1)
           gl(:glTexImage2D, [I] * 8 + [P], V, 0x0DE1, 0, texture.format == :r8 ? 0x8229 : 0x8058, texture.width, texture.height, 0, texture.format == :r8 ? 0x1903 : 0x1908, 0x1401, 0)
-        else
-          gl(:glBindTexture, [I, I], V, 0x0DE1, entry[0])
+          [name, nil]
         end
+        gl(:glBindTexture, [I, I], V, 0x0DE1, entry[0])
         digest = texture.revision
         if entry[1] != digest
           gl(:glTexSubImage2D, [I] * 8 + [P], V, 0x0DE1, 0, 0, 0, texture.width, texture.height, texture.format == :r8 ? 0x1903 : 0x1908, 0x1401, texture.data)
@@ -243,7 +245,6 @@ module Zaniah
       def write_png(path) = PNG.write(path, @pixel_width, @pixel_height, pixels)
       def release
         @window.make_current
-        @textures.each_value { |entry| gl(:glDeleteTextures, [I, P], V, 1, [entry[0]].pack("I")) }
         @textures.clear
         gl(:glDeleteBuffers, [I, P], V, 1, [@buffer].pack("I")) if @buffer
         gl(:glDeleteVertexArrays, [I, P], V, 1, [@vao].pack("I")) if @vao

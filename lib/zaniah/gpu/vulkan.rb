@@ -3,6 +3,7 @@
 require_relative "../ffi/library"
 require "fiddle/import"
 require_relative "instance_packing"
+require_relative "texture_cache"
 
 module Zaniah
   module GPU
@@ -61,7 +62,11 @@ module Zaniah
       def initialize(width: 128, height: 128)
         raise ArgumentError, "invalid Vulkan image dimensions" unless [width, height].all? { |n| n.is_a?(Integer) && n.positive? } && width * height <= 16_777_216
         @width, @height, @arena, @resources, @memories = width, height, [], [], []
-        @native_textures, @scene_pipelines = {}, {}
+        @scene_pipelines, @free_descriptors = {}, []
+        @native_textures = TextureCache.new do |entry|
+          destroy_texture(entry)
+          @free_descriptors << entry[:descriptor]
+        end
         @instance_buffer = @instance_memory = @instance_capacity = nil
         @pixels = @draw_calls = nil
         @lib = FFI::Library.new("libvulkan.so.1", "vulkan-1.dll", "libvulkan.1.dylib", "libMoltenVK.dylib")
@@ -254,6 +259,8 @@ module Zaniah
         copy_target(command)
         submitted = true
         @pixels = submit(command, read: true)
+        @native_textures.finish_frame
+        @pixels
       ensure
         free_command(command) if command && !submitted
         transients&.each { |buffer, memory| destroy_buffer_memory(buffer, memory) }
@@ -314,20 +321,9 @@ module Zaniah
       end
 
       def prepare_texture(texture, command, transients)
-        entry = @native_textures[texture]
-        return entry[:descriptor] if entry && entry[:revision] == texture.revision
-        if entry
-          destroy_resource(:vkDestroyImageView, entry[:view])
-          destroy_resource(:vkDestroyImage, entry[:image])
-          free_memory(entry[:memory])
-        else
-          output = keep("\0".b * 8)
-          info = build(Types::DescriptorAllocation, s_type: 34, pool: @descriptor_pool,
-            count: 1, layouts: keep([@descriptor_layout].pack("Q")))
-          check(call(:vkAllocateDescriptorSets, [P, P, P], I, @device, info, output), "vkAllocateDescriptorSets")
-          entry = {descriptor: output.unpack1("Q")}
-          @native_textures[texture] = entry
-        end
+        entry = @native_textures.fetch(texture) { {descriptor: @free_descriptors.pop || allocate_descriptor} }
+        return entry[:descriptor] if entry[:revision] == texture.revision
+        destroy_texture(entry)
         entry[:image] = create("Image", build(Types::Image, s_type: 14, image_type: 1,
           format: texture.format == :r8 ? 9 : 37, width: texture.width, height: texture.height,
           depth: 1, mip_levels: 1, layers: 1, samples: 1, usage: 6))
@@ -349,6 +345,20 @@ module Zaniah
         entry[:revision] = texture.revision
         transients << [staging, staging_memory]
         entry[:descriptor]
+      end
+
+      def allocate_descriptor
+        output = keep("\0".b * 8)
+        info = build(Types::DescriptorAllocation, s_type: 34, pool: @descriptor_pool,
+          count: 1, layouts: keep([@descriptor_layout].pack("Q")))
+        check(call(:vkAllocateDescriptorSets, [P, P, P], I, @device, info, output), "vkAllocateDescriptorSets")
+        output.unpack1("Q")
+      end
+
+      def destroy_texture(entry)
+        destroy_resource(:vkDestroyImageView, entry[:view])
+        destroy_resource(:vkDestroyImage, entry[:image])
+        free_memory(entry[:memory])
       end
 
       def upload_memory(memory, bytes)
@@ -470,7 +480,7 @@ module Zaniah
         @resources&.clear
         @memories&.clear
         @arena&.clear
-        @native_textures&.clear
+        @native_textures = nil
         @scene_pipelines&.clear
         @instance_buffer = @instance_memory = @instance_capacity = nil
       end

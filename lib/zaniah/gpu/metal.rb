@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "instance_packing"
+require_relative "texture_cache"
 require_relative "../ffi/objc"
 
 module Zaniah
@@ -92,7 +93,7 @@ module Zaniah
       MSL
 
       def initialize(window)
-        @window, @textures = window, {}
+        @window, @textures = window, TextureCache.new { |entry| O.release(entry[0]) }
         @device = LIB.fn(:MTLCreateSystemDefaultDevice, [], Fiddle::TYPE_VOIDP).call.to_i
         raise Error, "Metal device unavailable" if @device.zero?
         @queue = O.send(@device, "newCommandQueue")
@@ -197,6 +198,7 @@ module Zaniah
         O.send(encoder, "endEncoding", result: :void)
         O.send(command, "presentDrawable:", drawable, args: POINTER_ARGS, result: :void)
         O.send(command, "commit", result: :void)
+        @textures.finish_frame
         O.release(@last_command) if @last_command
         @last_command = O.send(command, "retain")
       ensure
@@ -205,12 +207,12 @@ module Zaniah
       end
 
       def native_texture(texture)
-        entry = @textures[texture]
-        unless entry
+        entry = @textures.fetch(texture) do
           descriptor = O.send(O.klass("MTLTextureDescriptor"), "texture2DDescriptorWithPixelFormat:width:height:mipmapped:", texture.format == :r8 ? 10 : 70, texture.width, texture.height, 0, args: [:ulong, :ulong, :ulong, :bool])
           O.send(descriptor, "setStorageMode:", 0, args: [:ulong], result: :void)
-          entry = @textures[texture] = [O.send(@device, "newTextureWithDescriptor:", descriptor, args: [:pointer]), nil]
-          raise Error, "Metal texture allocation failed" if entry[0].zero?
+          native = O.send(@device, "newTextureWithDescriptor:", descriptor, args: [:pointer])
+          raise Error, "Metal texture allocation failed" if native.zero?
+          [native, nil]
         end
         digest = texture.revision
         if entry[1] != digest
@@ -233,7 +235,6 @@ module Zaniah
       def write_png(path) = PNG.write(path, @pixel_width, @pixel_height, pixels)
       def release
         O.send(@last_command, "waitUntilCompleted", result: :void) if @last_command
-        @textures.each_value { |entry| O.release(entry[0]) }
         @textures.clear
         [@last_command, @last_texture, @render_pass, @pipeline, @queue, @device].compact.each { |object| O.release(object) }
         @last_command = @last_texture = @render_pass = nil

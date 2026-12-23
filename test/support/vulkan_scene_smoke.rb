@@ -56,6 +56,14 @@ begin
   vulkan.resize(32, 32)
   raise "Vulkan resize did not rebuild frame resources" unless vulkan.render(scene, clear: "#111").bytesize == 32 * 32 * 4
   raise "Vulkan retained resize temporaries" unless vulkan.instance_variable_get(:@arena).empty?
+  3.times do |frame|
+    icons = Zaniah::Scene.new
+    600.times { |index| icons.sprite(index % 32, index / 32, 1, 1, texture: Zaniah::GPU::Texture.new(1, 1, data: [frame, index % 256, 9, 255].pack("C4"))) }
+    pixel = vulkan.render(icons).byteslice(5 * 4, 4).unpack("C4")
+    raise "Vulkan drew the wrong texture: #{pixel}" unless pixel == [frame, 5, 9, 255]
+  end
+  retained = vulkan.instance_variable_get(:@memories).length
+  raise "Vulkan retained textures of old frames: #{retained}" if retained > 1100
   raise "Vulkan produced no draw calls" unless vulkan.draw_calls&.positive?
   puts "Vulkan Scene: #{vulkan.device_name}, #{vulkan.draw_calls} draw calls"
 ensure
