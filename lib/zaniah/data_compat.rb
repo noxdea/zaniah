@@ -6,6 +6,7 @@ unless defined?(Data)
   def Data.define(*members, &block)
     Struct.new(*members) do
       members.each { |member| undef_method :"#{member}=" }
+      undef_method :to_a # Data has none, so Array(record) must keep the record whole.
       define_method(:initialize) do |*values, **keywords|
         if keywords.any?
           raise ArgumentError, "expected either positional or keyword members" unless values.empty? && keywords.keys.sort == members.sort
