@@ -6,6 +6,7 @@
 - Accept image bytes tagged with a text encoding, and report corrupt PNG data as `ArgumentError`.
 - Fix JPEG decoding, which rejected nearly every photograph because of stuffed bytes in the image data.
 - Decode progressive, extended sequential, and multi-scan JPEG images, and decode JPEG images about five times as fast.
+- Honor GIF transparency, reject truncated or oversized GIF frames, and decode animations up to 18 times as fast.
 
 ## 0.12.4 — 2026-10-02
 
