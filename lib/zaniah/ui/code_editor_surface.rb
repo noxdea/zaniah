@@ -53,6 +53,7 @@ module Zaniah
           @width = width
           @viewport_height = height
           @scroll_state.update(content_size: Size.new(width, @heights.total), viewport_size: Size.new(width, height))
+          scroll_to_caret if @reveal_caret
           first = [@heights.index_at(scroll_y) - 2, 0].max
           last = [@heights.index_at(scroll_y + height) + 3, count].min
           @visible_range = first...last
@@ -65,6 +66,9 @@ module Zaniah
             [index, paragraph, text]
           end
           @scroll_state.update(content_size: Size.new(width, @heights.total), viewport_size: Size.new(width, height))
+          # Measuring wrapped rows above the caret can push it out of view again.
+          scroll_to_caret if @reveal_caret
+          @reveal_caret = false
           @rows = paragraphs.map do |index, paragraph, text|
             Row.new(index, paragraph, @heights.prefix(index) - scroll_y, text)
           end
@@ -132,13 +136,18 @@ module Zaniah
           @owner.buffer.line_start(index) + row.paragraph.hit_test(local)
         end
 
+        # The next layout knows the row heights that result from the current edit.
         def ensure_caret_visible
-          return unless @heights
-          index = @owner.buffer.line_of(@owner.selection.head)
-          @scroll_state.scroll_rect(Bounds.new(0, @heights.prefix(index), 1, @heights[index]), align: :nearest)
+          @reveal_caret = true
+          @cx&.window&.request_frame
         end
 
         private
+
+        def scroll_to_caret
+          index = @owner.buffer.line_of(@owner.selection.head)
+          @scroll_state.scroll_rect(Bounds.new(0, @heights.prefix(index), 1, @heights[index]), align: :nearest)
+        end
 
         def dimension(name, available)
           value = @style[name]

@@ -266,20 +266,27 @@ module Zaniah
       when :undo, :redo then history(action)
       when :move_left, :move_right, :select_left, :select_right
         step = action.to_s.end_with?("left") ? -1 : 1
-        target = @paragraph.is_a?(TextSystem::Paragraph) && @paragraph.writing_mode == :vertical_rl ?
-          vertical_column_offset(head, step) : move_caret(head, step)
+        target = if @paragraph.is_a?(TextSystem::Paragraph) && @paragraph.writing_mode == :vertical_rl
+          vertical_column_offset(head, step)
+        elsif action.to_s.start_with?("move") && !@selection.collapsed?
+          rtl = @paragraph.is_a?(TextSystem::Paragraph) && @paragraph.direction == :rtl
+          step.negative? ^ rtl ? @selection.range.begin : @selection.range.end
+        else
+          move_caret(head, step)
+        end
         @selection = action.to_s.start_with?("select") ? TextSelection.new(@selection.anchor, target) : TextSelection.new(target)
       when :word_left, :word_right, :select_word_left, :select_word_right
         direction = action.to_s.end_with?("left") ? :left : :right
         target = Unicode.word_boundary(@text, head, direction)
         @selection = action.to_s.start_with?("select") ? TextSelection.new(@selection.anchor, target) : TextSelection.new(target)
-      when :line_up, :line_down
+      when :line_up, :line_down, :select_line_up, :select_line_down
+        step = action.to_s.end_with?("up") ? -1 : 1
         target = if @paragraph.is_a?(TextSystem::Paragraph) && @paragraph.writing_mode == :vertical_rl
-          move_caret(head, action == :line_up ? -1 : 1)
+          move_caret(head, step)
         else
-          Unicode.neighbor_line_offset(@text, head, action == :line_up ? -1 : 1)
+          Unicode.neighbor_line_offset(@text, head, step)
         end
-        @selection = TextSelection.new(target)
+        @selection = action.to_s.start_with?("select") ? TextSelection.new(@selection.anchor, target) : TextSelection.new(target)
       when :document_start then @selection = TextSelection.new(0)
       when :document_end then @selection = TextSelection.new(@text.bytesize)
       when :line_start, :select_line_start then move_to_line_edge(action, :start)
@@ -303,7 +310,7 @@ module Zaniah
       when :delete_backward, :delete_forward, :insert_newline then !!@editable
       when :select_all, :move_left, :move_right, :select_left, :select_right,
         :word_left, :word_right, :select_word_left, :select_word_right,
-        :line_up, :line_down, :document_start, :document_end,
+        :line_up, :line_down, :select_line_up, :select_line_down, :document_start, :document_end,
         :line_start, :line_end, :select_line_start, :select_line_end then true
       end
     end

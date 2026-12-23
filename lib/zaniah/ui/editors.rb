@@ -107,7 +107,7 @@ module Zaniah
         @selection = TextSelection.new(range.begin + replacement.bytesize)
         @composition = nil
         @revision += 1
-        @surface.ensure_caret_visible if @surface&.heights && @surface.heights.count == @buffer.line_count
+        @surface&.ensure_caret_visible
         @on_change&.call(value, @cx)
         @cx&.window&.request_frame
         self
@@ -119,8 +119,9 @@ module Zaniah
         return !@read_only && (!@buffer.respond_to?(:can_undo?) || @buffer.can_undo?) if action == :undo
         return !@read_only && (!@buffer.respond_to?(:can_redo?) || @buffer.can_redo?) if action == :redo
         return !@selection.collapsed? if action == :copy
-        return !@read_only if %i[cut paste delete_backward delete_forward insert_newline insert_tab].include?(action)
-        return true if %i[copy select_all move_left move_right select_left select_right line_up line_down
+        return !@read_only && !@selection.collapsed? if action == :cut
+        return !@read_only if %i[paste delete_backward delete_forward insert_newline insert_tab].include?(action)
+        return true if %i[select_all move_left move_right select_left select_right line_up line_down select_line_up select_line_down
           line_start line_end select_line_start select_line_end document_start document_end word_left word_right
           select_word_left select_word_right].include?(action)
         nil
@@ -139,7 +140,7 @@ module Zaniah
           @buffer.public_send(action)
           @revision += 1
           current = value
-          @selection = TextSelection.new([head, current.bytesize].min)
+          @selection = TextSelection.new(Unicode.previous_boundary(current, [head, current.bytesize].min + 1))
           @highlighter&.edited(0...current.bytesize, current)
           @on_change&.call(current, @cx)
           @cx&.window&.request_frame
@@ -147,21 +148,24 @@ module Zaniah
           :word_left, :word_right, :select_word_left, :select_word_right
           target = if action.to_s.include?("word")
             Unicode.word_boundary(value, head, action.to_s.end_with?("left") ? :left : :right)
+          elsif action.to_s.start_with?("move") && !@selection.collapsed?
+            action == :move_left ? @selection.range.begin : @selection.range.end
           elsif action.to_s.end_with?("left")
             Unicode.previous_boundary(value, head)
           else
             Unicode.next_boundary(value, head)
           end
           self.selection = action.to_s.start_with?("select") ? TextSelection.new(@selection.anchor, target) : TextSelection.new(target)
-        when :line_start, :line_end, :select_line_start, :select_line_end, :line_up, :line_down
+        when :line_start, :line_end, :select_line_start, :select_line_end,
+          :line_up, :line_down, :select_line_up, :select_line_down
           line = @buffer.line_of(head)
           target = case action
           when :line_start, :select_line_start then @buffer.line_start(line)
           when :line_end, :select_line_end then @buffer.line_start(line) + @buffer.line(line).bytesize
           else
-            destination = (line + (action == :line_up ? -1 : 1)).clamp(0, @buffer.line_count - 1)
-            column = head - @buffer.line_start(line)
-            @buffer.line_start(destination) + [column, @buffer.line(destination).bytesize].min
+            destination = (line + (action.to_s.end_with?("up") ? -1 : 1)).clamp(0, @buffer.line_count - 1)
+            column = @buffer.line(line).byteslice(0...(head - @buffer.line_start(line))).grapheme_clusters.length
+            @buffer.line_start(destination) + @buffer.line(destination).grapheme_clusters.take(column).sum(&:bytesize)
           end
           self.selection = action.to_s.start_with?("select") ? TextSelection.new(@selection.anchor, target) : TextSelection.new(target)
         when :document_start then self.selection = TextSelection.new(0)
@@ -176,6 +180,7 @@ module Zaniah
         when :insert_tab then replace_selection("  ")
         else return false
         end
+        @surface&.ensure_caret_visible unless %i[copy select_all].include?(action)
         true
       end
 
@@ -439,9 +444,10 @@ module Zaniah
           direction = action.to_s.end_with?("left") ? :left : :right
           target = snap_atomic(Unicode.word_boundary(text, head, direction), direction)
           self.selection = action.to_s.start_with?("select") ? TextSelection.new(@selection.anchor, target) : TextSelection.new(target)
-        when :line_up, :line_down
-          direction = action == :line_up ? :left : :right
-          self.selection = TextSelection.new(snap_atomic(Unicode.neighbor_line_offset(text, head, direction == :left ? -1 : 1), direction))
+        when :line_up, :line_down, :select_line_up, :select_line_down
+          direction = action.to_s.end_with?("up") ? :left : :right
+          target = snap_atomic(Unicode.neighbor_line_offset(text, head, direction == :left ? -1 : 1), direction)
+          self.selection = action.to_s.start_with?("select") ? TextSelection.new(@selection.anchor, target) : TextSelection.new(target)
         when :document_start then self.selection = TextSelection.new(0)
         when :document_end then self.selection = TextSelection.new(text.bytesize)
         when :line_start, :select_line_start then move_line_edge(action, :start)
@@ -464,7 +470,7 @@ module Zaniah
         when :delete_backward, :delete_forward, :insert_newline then @editable
         when :select_all, :move_left, :move_right, :select_left, :select_right,
           :word_left, :word_right, :select_word_left, :select_word_right,
-          :line_up, :line_down, :document_start, :document_end,
+          :line_up, :line_down, :select_line_up, :select_line_down, :document_start, :document_end,
           :line_start, :line_end, :select_line_start, :select_line_end then true
         end
       end

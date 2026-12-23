@@ -74,4 +74,45 @@ class CodeEditorTest < Minitest::Test
     assert_equal false, locked.input(Zaniah::Input::TextInput.new("y"))
     assert_equal "x", locked.value
   end
+
+  def key(name) = @window.input(Zaniah::Input::KeyDown.new(name, false))
+
+  def test_vertical_movement_and_undo_stay_on_grapheme_boundaries
+    editor = render(Zaniah::UI::CodeEditor.new("abcd\nあいう"))
+    @window.dispatcher.focus(editor.focus_handle)
+    editor.selection = Zaniah::TextSelection.new(1)
+    key("down")
+    @window.input(Zaniah::Input::TextInput.new("x"))
+    assert_equal "abcd\nあxいう", editor.value
+
+    editor = render(Zaniah::UI::CodeEditor.new("あ"))
+    editor.replace(0...3, "ab")
+    editor.selection = Zaniah::TextSelection.new(2)
+    editor.text_action(:undo)
+    editor.replace_selection("z")
+    assert_equal "zあ", editor.value
+  end
+
+  def test_keyboard_movement_and_new_lines_scroll_the_caret_into_view
+    [["down"] * 30, ["enter"] * 30].each do |keys|
+      editor = render(Zaniah::UI::CodeEditor.new((["a fairly long line that wraps in a narrow editor"] * 40).join("\n")).w(160).h(100))
+      @window.dispatcher.focus(editor.focus_handle)
+      keys.each { |name| key(name) }
+      @window.tick
+      surface = editor.root
+      top = surface.heights.prefix(30)
+      assert_operator top, :>=, surface.scroll_y
+      assert_operator top + surface.heights[30], :<=, surface.scroll_y + 100.001
+      assert surface.visible_range.cover?(30)
+    end
+  end
+
+  def test_cut_without_a_selection_keeps_the_clipboard
+    editor = render(Zaniah::UI::CodeEditor.new("text"))
+    @window.dispatcher.focus(editor.focus_handle)
+    @window.clipboard = "keep"
+    assert_equal :disabled, @window.dispatcher.available?(:cut)
+    refute @window.dispatcher.perform(:cut, source: :menu)
+    assert_equal "keep", @window.clipboard
+  end
 end

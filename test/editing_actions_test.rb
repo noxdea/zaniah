@@ -147,6 +147,27 @@ class EditingActionsTest < Minitest::Test
     assert_equal 0, editor.selection.head
   end
 
+  def test_shift_arrows_extend_by_line_and_plain_arrows_collapse_the_selection
+    text = "one\ntwo\nthree"
+    area = T::UI::TextArea.new(text)
+    rich = T::UI::RichText.new(text, editable: true)
+    code = T::UI::CodeEditor.new(text)
+    [[area, -> { area.focus_handle.owner }], [rich, -> { rich }], [code, -> { code }]].each do |component, target|
+      render(component)
+      editor = target.call
+      editor.selection = T::TextSelection.new(1)
+      2.times { @window.input(T::Input::KeyDown.new("shift-down", false)) }
+      assert_equal T::TextSelection.new(1, 9), editor.selection, component.class.name
+      @window.input(T::Input::KeyDown.new("shift-up", false))
+      assert_equal T::TextSelection.new(1, 5), editor.selection, component.class.name
+      @window.input(T::Input::KeyDown.new("left", false))
+      assert_equal T::TextSelection.new(1), editor.selection, component.class.name
+      editor.selection = T::TextSelection.new(5, 1)
+      @window.input(T::Input::KeyDown.new("right", false))
+      assert_equal T::TextSelection.new(5), editor.selection, component.class.name
+    end
+  end
+
   def test_rich_text_restores_styled_spans_and_blocks_ime_undo
     rich = render(T::UI::RichText.new([{text: "Hello", bold: true}, " world"], editable: true))
     rich.selection = T::TextSelection.new(0, 5)

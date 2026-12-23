@@ -127,6 +127,8 @@ module Zaniah
             .bind("end", :last, context: "in_chart")
             .bind("up", :line_up, context: "in_text_field && multiline")
             .bind("down", :line_down, context: "in_text_field && multiline")
+            .bind("shift-up", :select_line_up, context: "in_text_field && multiline")
+            .bind("shift-down", :select_line_down, context: "in_text_field && multiline")
             .bind("left", :move_left, context: "in_hex_view")
             .bind("right", :move_right, context: "in_hex_view")
             .bind("shift-left", :select_left, context: "in_hex_view")

@@ -167,6 +167,9 @@ text and lays the element out at that inline position. `append(text, style:)` re
 cached layouts for unchanged earlier fragments. RichText is read-only by default;
 set `editable: true` to enable keyboard editing and IME.
 
+In multiline editors Up/Down move by source line and Shift+Up/Down extend the
+selection. Left/Right with a selection collapse it to that edge.
+
 `UI::CodeEditor` keeps the legacy positional constructor and also accepts a
 line-addressable `buffer:` with `line_count`, `line(index)`, `line_start(index)`,
 `line_of(offset)`, `replace(range, text)`, `undo`, and `redo`. A plain string or
