@@ -305,15 +305,15 @@ module Zaniah
             next unless column_width.positive?
             next if column_left + column_width <= (frozen ? left : 0) || row_top + row_height <= 0
             next if column_left >= left + width || row_top >= height
-            children << cell(row, column, left: column_left, top: row_top + origin_y,
-              width: column_width, height: row_height, left_clip: left, frozen: frozen)
+            children << cell(row, column, left: column_left, top: row_top,
+              width: column_width, height: row_height, left_clip: left, top_clip: origin_y)
           end
         end
         Div.new.style(position: :relative, width: width, height: height, overflow: :hidden).children(children)
       end
 
-      def cell(row, column, left:, top:, width:, height:, left_clip:, frozen:)
-        bounds = Bounds.new(left + left_clip, top, width, height)
+      def cell(row, column, left:, top:, width:, height:, left_clip:, top_clip:)
+        bounds = Bounds.new(left + left_clip, top + top_clip, width, height)
         content = @render_cell.call(row, column, bounds, @cx)
         plain_text = content.is_a?(String) || content.is_a?(Numeric)
         if plain_text

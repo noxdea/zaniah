@@ -69,6 +69,44 @@ class ProductivityComponentsTest < Minitest::Test
     assert_equal [2, 1], [grid.instance_variable_get(:@frozen_rows), grid.instance_variable_get(:@frozen_columns)]
   end
 
+  def test_grid_draws_cells_where_clicks_select_them
+    drawn = {}
+    fills = []
+    grid = T::UI::Grid.new(rows: 50, columns: 20, frozen_rows: 2, frozen_columns: 1,
+      row_height: ->(row) { row.zero? ? 30 : 20 }, column_width: ->(column) { column.zero? ? 60 : 80 }) do |row, column, bounds, _cx|
+      drawn["r#{row}c#{column}"] = [row, column, bounds]
+      "r#{row}c#{column}"
+    end.w(320).h(200).on_fill { |source, target, _cx| fills << [source, target] }
+
+    [[0, 0], [90, 0], [90, 110]].each do |x, y|
+      drawn.clear
+      grid.selection = []
+      grid.scroll_state.offset = T::Point.new(x, y)
+      render(grid)
+      runs = @window.text_runs.dup
+      [51, 71].each { |top| assert runs.any? { |_x, run_y, *| run_y.between?(top - 21, top) }, "no gap below the frozen rows" }
+      runs.each do |run_x, run_y, text, _color|
+        row, column, bounds = drawn.fetch(text)
+        assert_equal [bounds.x, bounds.y], [run_x, run_y], text
+        frozen_edge = [row < 2 ? 0 : 50, column.zero? ? 0 : 60]
+        point = T::Point.new([run_x, frozen_edge[1]].max + 2, [run_y, frozen_edge[0]].max + 2)
+        next if point.x >= [bounds.right, 320].min - 4 || point.y >= [bounds.bottom, 200].min - 4
+        @window.input(T::Input::MouseDown.new(point, :left, [], 1))
+        @window.input(T::Input::MouseUp.new(point, :left, []))
+        assert_equal [T::UI::Grid::Area.new(rows: row...(row + 1), columns: column...(column + 1))], grid.selection, text
+      end
+    end
+
+    grid.scroll_state.offset = T::Point.new(0, 0)
+    grid.selection = [T::UI::Grid::Area.new(rows: 3...4, columns: 2...3)]
+    render(grid)
+    bounds = drawn.fetch("r3c2").last
+    @window.input(T::Input::MouseDown.new(T::Point.new(bounds.right - 2, bounds.bottom - 2), :left, [], 1))
+    @window.input(T::Input::MouseMove.new(T::Point.new(bounds.right - 2, bounds.bottom + 30), []))
+    @window.input(T::Input::MouseUp.new(T::Point.new(bounds.right - 2, bounds.bottom + 30), :left, []))
+    assert_equal [T::UI::Grid::Area.new(rows: 3...4, columns: 2...3), T::UI::Grid::Area.new(rows: 3...6, columns: 2...3)], fills.last
+  end
+
   def test_grid_uses_text_cells_as_the_cell_surface
     text = T::Text.new("cell", wrap: :none)
     grid = T::UI::Grid.new(rows: 1, columns: 1) { text }.w(120).h(40)
