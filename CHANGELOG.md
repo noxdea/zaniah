@@ -19,6 +19,7 @@
 - Explain how to install the `fiddle` gem when native windows, displays, or file watching need it and it is missing.
 - Release GPU textures of images that are no longer drawn, keeping up to 256 MB of recently drawn ones on each device.
 - Draw `UI::Grid` cells directly below the frozen rows. They were one header height too low, so a click selected the row below the visible one.
+- Draw text in native windows whose `text_system` was not assigned, instead of leaving the text out without a message.
 
 ## 0.12.4 — 2026-10-02
 

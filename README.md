@@ -102,7 +102,9 @@ bundle exec ruby hello.rb
 ```
 
 For an interactive window, choose `backend: :mac`, `:linux`, `:windows`, or
-`:tui`, then call `window.run` instead of `window.tick`.
+`:tui`, then call `window.run` instead of `window.tick`. Those windows create a
+text system when you do not assign one. A headless window without a text system
+lays text out but draws no glyphs.
 
 ## Platforms
 

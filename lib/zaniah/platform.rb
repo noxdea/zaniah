@@ -28,6 +28,7 @@ module Zaniah
       when :mac, :linux, :windows
         require_relative "platform/#{backend}"
         const_get(backend.to_s.capitalize)::Window.new(**options)
+          .tap { |window| window.default_text_system = -> { TextSystem::Renderer.new } }
       else raise ArgumentError, "unknown platform #{backend}"
       end
     end

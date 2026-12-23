@@ -73,6 +73,7 @@ module Zaniah
         attr_reader resizable: bool
         attr_reader traffic_lights: Point?
         attr_accessor text_system: TextSystem::_System?
+        attr_writer default_text_system: (^() -> TextSystem::_System)?
         attr_accessor ime_state: Bounds?
         attr_accessor title: String
         attr_accessor app: App?

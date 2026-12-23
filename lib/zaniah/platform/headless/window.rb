@@ -13,6 +13,7 @@ module Zaniah
 
         attr_reader :content_size, :scene, :device, :dispatcher, :scale_factor, :text_runs, :pointer_position, :cursor_style, :animator, :clock, :accessibility_tree, :accessibility_revision, :frame_stats, :last_root, :frame_number, :decorations, :transparent, :min_size, :resizable, :traffic_lights, :drag_data, :drag_result, :drag_history
         attr_accessor :text_system, :ime_state, :title, :app, :devtools
+        attr_writer :default_text_system
 
         def initialize(width: 800, height: 600, title: "Zaniah UI", scale_factor: 1,
                        keymap: nil, clock: MONOTONIC_CLOCK, decorations: :native,
@@ -357,6 +358,7 @@ module Zaniah
 
         def render(element, clear: DEFAULT_CLEAR, present: true)
           frame_started = MONOTONIC_CLOCK.call
+          @text_system ||= @default_text_system&.call
           @text_system.scale_factor = @scale_factor if @text_system.respond_to?(:scale_factor=)
           @scene.clear
           @scene.vector_sink.size = @content_size if @scene.vector_sink&.respond_to?(:size=)

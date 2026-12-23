@@ -52,6 +52,30 @@ class FrameworkTest < Minitest::Test
     window&.close
   end
 
+  def test_native_windows_draw_text_without_an_explicit_text_system
+    native = Module.new.tap { |platform| platform.const_set(:Window, T::Platform::Headless::Window) }
+    open = lambda do |backend|
+      T::Platform.stub(:require_relative, true) do
+        T::Platform.stub(:const_get, native) { T::Platform.open_window(backend: backend, width: 60, height: 20) }
+      end
+    end
+    pixels = lambda do |window|
+      window.draw { T::Text.new("Text", color: "#fff") }
+      window.tick
+      window.device.pixels.dup
+    ensure
+      window.close
+    end
+
+    blank = pixels.call(open.call(:headless))
+    refute_equal blank, pixels.call(open.call(:linux))
+
+    window = open.call(:linux)
+    window.text_system = own = T::TextSystem::Renderer.new(font_db: T::TextSystem::FontDB.new(paths: []))
+    pixels.call(window)
+    assert_same own, window.text_system
+  end
+
   def test_sprite_and_gpu_frame_contract
     device = T::GPU::Software.new(2, 1)
     texture = device.create_texture(2, 1, format: :r8, data: [0, 255].pack("C*"))

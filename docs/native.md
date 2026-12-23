@@ -17,6 +17,10 @@ window.draw { Zaniah::Div.new.bg("#123") }
 window.run
 ```
 
+A native window creates a `TextSystem::Renderer` with the default fonts for its
+first frame. Assign `window.text_system` before then to choose the fonts. A
+`:headless` window has no default, so text stays invisible until you assign one.
+
 | Backend | Renderer | Notes |
 | --- | --- | --- |
 | `:mac` | Metal (default) or OpenGL | Requires a graphical macOS session |
