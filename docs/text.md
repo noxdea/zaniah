@@ -56,10 +56,11 @@ common OpenType ligatures, contextual substitutions, pair positioning, and
 legacy kerning. For Arabic-script OpenType fonts with GSUB, it selects
 `isol`/`fina`/`medi`/`init` from Unicode 18 Joining_Type and then applies
 `rlig`; transparent marks and ZWJ/ZWNJ affect joining. The input `text:` is
-needed to select forms. Fonts using AAT `morx` (including some macOS Arabic
-fonts), advanced Arabic substitutions, complete mark and cursive positioning,
-Indic reordering, complete vertical GPOS positioning, and variation-index
-positioning still need an external shaper. The bundled Abel font has no Arabic
+needed to select forms. Apple fonts with a `morx` table follow that table on
+horizontal lines, which includes the reordering of Indic scripts and the
+joining of emoji. Advanced Arabic substitutions, complete mark and cursive
+positioning, Indic reordering with GSUB, complete vertical GPOS positioning, and
+variation-index positioning still need an external shaper. The bundled Abel font has no Arabic
 glyphs. Vertical layout uses `vmtx` advances and GSUB `vert`/`vrt2` where
 available; fonts without vertical metrics retain horizontal advances.
 

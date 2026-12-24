@@ -26,7 +26,7 @@ module Zaniah
       end
 
       def refresh
-        @faces, @fonts, @data, @fallback, @probes, @matches, @normalized = nil, {}, {}, {}, {}, {}, {}
+        @faces, @fonts, @data, @fallback, @probes, @matches, @normalized, @orders = nil, {}, {}, {}, {}, {}, {}, {}
         @font_paths = {}.compare_by_identity
         self
       end
@@ -106,8 +106,8 @@ module Zaniah
           rescue Error, Alhena::Error, SystemCallError, IOError
             false
           end
-          found = faces.find { |face| Fallback.rank(face, codepoint).zero? && supports.call(face) }
-          found ||= faces.find(&supports)
+          preferred = Fallback.preference(codepoint)
+          found = (@orders[preferred] ||= Fallback.order(faces, preferred)).find(&supports)
           found ? open(found.path, index: found.index) : primary
         end
       end

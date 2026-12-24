@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Join emoji sequences such as families, flags, skin tones, and keycaps on macOS, and shape Arabic, Hindi, and other scripts with the `morx` table of Apple fonts.
+- Keep a character whose font has no variant for a variation selector. "❤️" and "☺️" showed an empty box.
+- Draw decomposed text, such as "か" and a voiced mark in file names of macOS, with the composed glyph of the font.
+- Take all of an emoji sequence, including its digits and joiners, from the emoji font.
+- Choose better fallback fonts: never the placeholder font of macOS, which replaced Thai, Tamil, and other scripts with boxes, and preferably upright faces of regular weight that suit the script.
 - Draw an `SVG` that covers more than one megapixel a little softer instead of raising while painting, which ended the window. On a screen with scale 2, that was any drawing above 512 by 512.
 - Lay out long `RichText` with many styles in nearly linear time. A text of 1,000 lines and 3,000 styled spans takes 1.4 instead of 6.9 seconds.
 - Align the cells of a `Table` with their headers instead of centering them, and give the editor the width of its cell.

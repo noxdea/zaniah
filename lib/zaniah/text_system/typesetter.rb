@@ -10,6 +10,8 @@ module Zaniah
     # Layout-only state can belong to a background worker without GPU atlases or
     # sharing the rendering thread's mutable caches. Providers are owner-local.
     class Typesetter
+      COMBINING = /[\p{Mn}\u{1161}-\u{1175}\u{11A8}-\u{11C2}]/
+      EMOJI_SEQUENCE = /\p{Emoji}\u{FE0F}|[0-9#*]\u{20E3}|\p{Extended_Pictographic}\p{Emoji_Modifier}?\u{200D}/
       EMPTY_FEATURES = {}.freeze
       attr_reader :font_db, :font, :shaper, :segmenter
 
@@ -119,6 +121,7 @@ module Zaniah
 
       def glyphs_for(text, font, size, mirror: false, vertical: false)
         x, offset, glyphs = 0.0, 0, []
+        emoji = emoji_sequences(text)
         text.each_char do |character|
           if Unicode::Bidi.control?(character.ord)
             offset += character.bytesize
@@ -128,12 +131,21 @@ module Zaniah
             previous = glyphs.pop
             base = text.byteslice(previous.start, previous.finish - previous.start).each_char.first
             id = previous.font.glyph_id(base, variation_selector: character.ord)
+            # Most fonts have no variant for the selector, which then changes nothing.
+            id = previous.id if id.zero?
             glyphs << Glyph.new(previous.font, id, previous.start, offset + character.bytesize, previous.x, previous.advance)
             offset += character.bytesize
             next
           end
+          if character.ord >= 0x0300 && !glyphs.empty? && character.match?(COMBINING) && (composed = compose(glyphs.last, text, character, size, vertical))
+            x = composed.x + composed.advance
+            glyphs[-1] = composed
+            offset += character.bytesize
+            next
+          end
           point = mirror ? Unicode::Bidi.mirrored(character.ord) : character.ord
-          selected = @font_db.fallback(point, font)
+          selected = @font_db.fallback(emoji&.any? { |range| range.cover?(offset) } ? 0x1F600 : point, font)
+          selected = @font_db.fallback(point, font) if emoji && selected.glyph_id(point).zero?
           id = selected.glyph_id(point)
           advance = if vertical && selected.tables.key?("vmtx") && selected.tables.key?("vhea") &&
               selected.method(:advance).parameters.any? { |kind, name| name == :vertical && %i[key keyreq].include?(kind) }
@@ -146,6 +158,25 @@ module Zaniah
           offset += character.bytesize
         end
         glyphs
+      end
+
+      # The single glyph for a letter and its mark, as in the decomposed file names of macOS.
+      def compose(glyph, text, character, size, vertical)
+        value = (text.byteslice(glyph.start, glyph.finish - glyph.start) + character).unicode_normalize(:nfc)
+        id = value.length == 1 ? glyph.font.glyph_id(value.ord) : 0
+        return if id.zero?
+        glyph.with(id: id, finish: glyph.finish + character.bytesize, advance: vertical ? glyph.advance : glyph.font.advance(id, size: size))
+      end
+
+      # Byte ranges of sequences that only an emoji font can join, such as a keycap or a family.
+      # Their digits and joiners would otherwise come from the text font.
+      def emoji_sequences(text)
+        return unless text.match?(EMOJI_SEQUENCE)
+        offset = 0
+        text.grapheme_clusters.filter_map do |cluster|
+          range = offset...(offset += cluster.bytesize)
+          range if cluster.match?(EMOJI_SEQUENCE)
+        end
       end
 
       def shape_glyphs(glyphs, text, size, direction:, features:, script:, language:, writing_mode: :horizontal_tb)

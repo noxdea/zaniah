@@ -1,13 +1,14 @@
 # frozen_string_literal: true
 
 require_relative "../unicode/arabic_joining"
+require_relative "morx"
 
 module Zaniah
   module TextSystem
     # Horizontal OpenType shaping. Arabic joining is based on Unicode Joining_Type.
-    # OpenType GSUB 1/4/6/7; GPOS 2/9; GDEF lookup filtering; legacy kern.
+    # Apple morx, or else OpenType GSUB 1/4/6/7; GPOS 2/9; GDEF lookup filtering; legacy kern.
     class Shaper
-      def initialize = (@lookups, @filters = {}, {})
+      def initialize = (@lookups, @filters, @morx = {}, {}, {}.compare_by_identity)
 
       def shape(glyphs, size:, text: nil, script: nil, language: nil, direction: :ltr, features: {}, writing_mode: :horizontal_tb)
         raise ArgumentError, "font size must be finite and positive" unless size.is_a?(Numeric) && size.finite? && size.positive?
@@ -28,7 +29,11 @@ module Zaniah
         x = 0.0
         arabic_forms = text && runs.any? { |(font, tag), _| tag == "arab" } ? Unicode::ArabicJoining.forms(text) : {}
         runs.flat_map do |(font, tag), run|
-          if font.tables.key?("GSUB")
+          vertical = writing_mode == :vertical_rl
+          # Apple fonts with both tables keep the complete rules for a horizontal line in morx.
+          morphed = morph(run, font, size, direction, features, vertical) if font.tables.key?("morx") && !(vertical && font.tables.key?("GSUB"))
+          run = morphed if morphed
+          if !morphed && font.tables.key?("GSUB")
             data = font.table("GSUB")
             if tag == "arab"
               # Form features are per character, not blanket run-wide features.
@@ -91,6 +96,14 @@ module Zaniah
       end
 
       private
+
+      # Applications do not choose the installed fonts, so a damaged table counts as missing.
+      def morph(run, font, size, direction, features, vertical)
+        morx = @morx.fetch(font) { @morx[font] = Morx.new(font) }
+        morx&.apply(run, size: size, direction: direction, features: features, vertical: vertical)
+      rescue Error, Alhena::Error
+        @morx[font] = nil
+      end
 
       def vertical_advance(glyph, size)
         font = glyph.font
