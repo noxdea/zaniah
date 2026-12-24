@@ -398,16 +398,23 @@ module Zaniah
           boundaries << embed.offset if embed.offset > first && embed.offset < finish
           boundaries << embed.offset + 3 if embed.offset + 3 > first && embed.offset + 3 < finish
         end
-        @visual_spans.each do |from, to, _style|
-          boundaries << from if from > first && from < finish
-          boundaries << to if to > first && to < finish
+        index = span_index(first)
+        while (from, to = @visual_spans[index]) && from < finish
+          boundaries << from if from > first
+          boundaries << to if to < finish
+          index += 1
         end
         boundaries.uniq.sort.each_cons(2).map { |from, to| [from, to, style_at_display(from)] }
       end
 
       def style_at_display(offset)
-        span = @visual_spans.find { |first, finish, _| offset >= first && offset < finish }
-        span ? span[2] : {}
+        span = @visual_spans[span_index(offset)]
+        span && span[0] <= offset ? span[2] : {}
+      end
+
+      # The first span that ends after the offset. Spans are in order and do not overlap.
+      def span_index(offset)
+        @visual_spans.bsearch_index { |_, finish, _| finish > offset } || @visual_spans.length
       end
 
       def fragment_layout(first, finish, style, cx, direction: :auto)

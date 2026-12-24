@@ -6,6 +6,7 @@ module Zaniah
   # Static vector icons. No scripting, external resources, or browser engine.
   class SVG < Element
     IDENTITY = [1, 0, 0, 1, 0, 0].freeze
+    RASTER_PIXELS = 1_048_576
     DEFAULTS = {"fill" => "black", "stroke" => "none", "stroke-width" => "1",
       "fill-rule" => "nonzero", "fill-opacity" => "1", "stroke-opacity" => "1",
       "stroke-linecap" => "butt", "stroke-linejoin" => "miter", "stroke-miterlimit" => "4"}.freeze
@@ -47,7 +48,13 @@ module Zaniah
       return if bounds.width <= 0 || bounds.height <= 0
       captured = cx.scene.vector_sink && record_paths(cx.scene, bounds)
       scale = cx.window.respond_to?(:scale_factor) ? cx.window.scale_factor : 1
-      raster = texture(width: (bounds.width * scale).ceil, height: (bounds.height * scale).ceil)
+      width, height = (bounds.width * scale).ceil, (bounds.height * scale).ceil
+      if width * height > RASTER_PIXELS
+        # A larger drawing is stretched, because raising here would end the window.
+        fit = Math.sqrt(RASTER_PIXELS.fdiv(width * height))
+        width, height = [width, height].map { |side| (side * fit).floor.clamp(1, RASTER_PIXELS) }
+      end
+      raster = texture(width: width, height: height)
       if captured
         cx.scene.without_vector_recording { cx.scene.sprite(bounds.x, bounds.y, bounds.width, bounds.height, texture: raster) }
       else
@@ -56,7 +63,7 @@ module Zaniah
     end
 
     def texture(width: @width.ceil, height: @height.ceil, color: @color)
-      unless width.is_a?(Integer) && height.is_a?(Integer) && width.positive? && height.positive? && width * height <= 1_048_576
+      unless width.is_a?(Integer) && height.is_a?(Integer) && width.positive? && height.positive? && width * height <= RASTER_PIXELS
         raise ArgumentError, "SVG raster dimensions must be positive and at most 1 megapixel"
       end
       key = [width, height, color]

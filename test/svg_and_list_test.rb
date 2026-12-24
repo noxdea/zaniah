@@ -24,6 +24,17 @@ class SVGAndListTest < Minitest::Test
     assert_equal [0, 255, 0, 255], pixel(stretch.texture(width: 40, height: 20), 39, 19)
   end
 
+  def test_a_drawing_above_the_raster_limit_is_stretched
+    [[1200, 1000], [2, 600_000]].each do |width, height|
+      icon = svg("<rect width='20' height='20' fill='#f00'/>", "preserveAspectRatio='none'").w(width).h(height)
+      window = Zaniah::App.new.open_window(backend: :headless, width: 1200, height: 1000)
+      window.draw { Zaniah::Div.new.child(icon) }
+      window.request_frame
+      window.tick
+      assert_equal [255, 0, 0, 255], window.device.pixels.byteslice((999 * 1200 + [width, 1200].min - 1) * 4, 4).bytes
+    end
+  end
+
   def test_nonzero_evenodd_holes_and_group_opacity
     path = "M1 1H19V19H1Z M5 5H15V15H5Z"
     assert_equal 255, pixel(svg("<path d='#{path}'/>").texture, 10, 10)[3]

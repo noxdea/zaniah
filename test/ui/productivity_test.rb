@@ -258,6 +258,19 @@ class ProductivityComponentsTest < Minitest::Test
     assert_equal [[0, 2], [2, 3], [3, 5]], styled.spans.map { |span| [span.start, span.finish] }
   end
 
+  def test_rich_text_splits_lines_at_every_style_change
+    random = Random.new(3)
+    runs = Array.new(300) { {text: %w[ab c def \n].sample(random: random), size: [nil, 12, 20].sample(random: random)}.compact }
+    rich = T::UI::RichText.new(runs, selectable: false)
+    render(rich)
+    surface = rich.root
+    surface = surface.children.first until surface.is_a?(T::UI::RichTextSurface)
+    sizes = runs.flat_map { |run| [run[:size]] * run[:text].bytesize }
+    drawn = surface.instance_variable_get(:@lines).flat_map(&:runs).select(&:layout)
+    assert_operator drawn.length, :>, 100
+    drawn.each { |run| assert_equal [run.style[:size]], sizes[run.start...run.finish].uniq }
+  end
+
   def test_rich_text_replace_paragraph_styles_ime_and_mixed_style_rendering
     rich = T::UI::RichText.new([{text: "Hello ", bold: true}, {text: "world", size: 24, color: "#f00"}], editable: true).w(180)
     rich.paragraph_style(0...11, list: :bullet, level: 1, align: :center)

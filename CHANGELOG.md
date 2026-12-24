@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Draw an `SVG` that covers more than one megapixel a little softer instead of raising while painting, which ended the window. On a screen with scale 2, that was any drawing above 512 by 512.
+- Lay out long `RichText` with many styles in nearly linear time. A text of 1,000 lines and 3,000 styled spans takes 1.4 instead of 6.9 seconds.
 - Align the cells of a `Table` with their headers instead of centering them, and give the editor the width of its cell.
 - Continue keyboard movement in a `Grid` from a selection that the application sets, and step over hidden rows and columns.
 - Draw nothing inside an empty clip. Content scrolled out of nested clipped containers could leave one-pixel lines at fractional positions.
