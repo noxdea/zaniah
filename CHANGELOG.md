@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.5 — 2026-12-24
 
 - Decode indexed, low-depth, 16-bit, transparent-key, and interlaced PNG images, and decode PNG images about twice as fast.
 - Accept image bytes tagged with a text encoding, and report corrupt PNG data as `ArgumentError`.
