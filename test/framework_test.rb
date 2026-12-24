@@ -52,6 +52,14 @@ class FrameworkTest < Minitest::Test
     window&.close
   end
 
+  def test_an_empty_clip_between_pixels_paints_nothing
+    scene = T::Scene.new
+    scene.clip(T::Bounds.new(0, 0, 20, 5)) do
+      scene.clip(T::Bounds.new(0, 8.3, 20, 6)) { scene.quad(0, 8, 20, 6, color: "#f00") }
+    end
+    assert_equal T::GPU::Software.new(20, 20).render(T::Scene.new), T::GPU::Software.new(20, 20).render(scene)
+  end
+
   def test_native_windows_draw_text_without_an_explicit_text_system
     native = Module.new.tap { |platform| platform.const_set(:Window, T::Platform::Headless::Window) }
     open = lambda do |backend|

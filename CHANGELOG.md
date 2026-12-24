@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Draw nothing inside an empty clip. Content scrolled out of nested clipped containers could leave one-pixel lines at fractional positions.
+
 ## 0.12.5 — 2026-12-24
 
 - Decode indexed, low-depth, 16-bit, transparent-key, and interlaced PNG images, and decode PNG images about twice as fast.

@@ -402,9 +402,12 @@ module Zaniah
     end
 
     def command(kind, offset)
+      clip = @clips.last
+      # Renderers round clips outward, so an empty clip between pixels would show a line.
+      return if clip && (clip.width <= 0 || clip.height <= 0)
       @ordered = false if @layers.last < @last_layer
       @last_layer = @layers.last
-      @commands.push(kind, offset, @layers.last, @clips.last)
+      @commands.push(kind, offset, @layers.last, clip)
     end
   end
 
