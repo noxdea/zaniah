@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Align the cells of a `Table` with their headers instead of centering them, and give the editor the width of its cell.
 - Continue keyboard movement in a `Grid` from a selection that the application sets, and step over hidden rows and columns.
 - Draw nothing inside an empty clip. Content scrolled out of nested clipped containers could leave one-pixel lines at fractional positions.
 

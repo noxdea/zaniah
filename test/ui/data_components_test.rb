@@ -70,6 +70,19 @@ class DataComponentsTest < Minitest::Test
     assert_equal [0, :name], table.instance_variable_get(:@editing)
   end
 
+  def test_table_cells_start_under_their_headers
+    box = T::Div.new.w(20).h(10)
+    table = render(T::UI::Table.new([{id: 1, name: "A"}], height: 120,
+      columns: [{key: :id, width: 80, editable: true}, {key: :name, width: 140, render: ->(*) { box }}]))
+    assert_equal 8, box.layout_node.bounds.x - box.parent.layout_node.bounds.x
+
+    @window.input(T::Input::MouseDown.new(T::Point.new(20, 45), :left, [], 2))
+    render(table)
+    cell = box.parent.parent.children.first
+    field = cell.layout_node.children.first.bounds
+    assert_equal [8, 64], [field.x - cell.layout_node.bounds.x, field.width]
+  end
+
   def test_tree_lazy_load_and_keyboard_navigation
     loads = 0
     tree = render(T::UI::TreeView.new([{id: :root, label: "Root", children: ->(_value) { loads += 1; [{id: :child, label: "Child"}] }}]))

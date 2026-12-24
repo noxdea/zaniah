@@ -143,13 +143,13 @@ module Zaniah
       def cell(row, identity, index, column, cx)
         value = cell_value(row, column.key)
         content = if @editing == [identity, column.key]
-          TextField.new(value.to_s).on_change { |text, context| edit(row, index, column, text, context) }
+          TextField.new(value.to_s).flex_1.on_change { |text, context| edit(row, index, column, text, context) }
         elsif column.render
           column.render.call(value, row, index)
         else
           Label.new(value.to_s, size: :sm)
         end
-        cell = Div.new.w(@widths[column.key]).h_full.p([4, 8]).items_center.child(content)
+        cell = Div.new.flex_row.w(@widths[column.key]).h_full.p([4, 8]).items_center.child(content)
         if column.editable
           cell.on_click do |event, context|
             select_row(identity, index, event, context)
