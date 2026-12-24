@@ -49,6 +49,7 @@ module Zaniah
         end
         areas.each { |area| validate_area(area) }
         @selection = areas.dup.freeze
+        move_into(@selection.last) if @selection.any?
         @cx&.window&.request_frame
         @selection
       end
@@ -440,6 +441,19 @@ module Zaniah
         context.window.request_frame
       end
 
+      # Keys continue from the selection that the application sets.
+      def move_into(area)
+        inside = ->(cell) { cell && area.rows.cover?(cell[0]) && area.columns.cover?(cell[1]) }
+        @active_cell = [area.rows.begin, area.columns.begin] unless inside.call(@active_cell)
+        @selection_anchor = @active_cell unless inside.call(@selection_anchor)
+      end
+
+      # The nearest row or column in that direction that is not hidden, or else the index itself.
+      def step(index, direction, count, hidden, from: index + direction)
+        from += direction while hidden.key?(from)
+        from.between?(0, count - 1) ? from : index
+      end
+
       def grid_action(action)
         case action
         when :copy
@@ -454,16 +468,12 @@ module Zaniah
         end
         row, column = @active_cell
         next_row, next_column = case action
-        when :previous_option then [[row - 1, 0].max, column]
-        when :next_option then [[row + 1, @rows - 1].min, column]
-        when :previous_column then [row, [column - 1, 0].max]
-        when :next_column then [row, [column + 1, @columns - 1].min]
-        when :extend_previous then [[row - 1, 0].max, column]
-        when :extend_next then [[row + 1, @rows - 1].min, column]
-        when :extend_column_previous then [row, [column - 1, 0].max]
-        when :extend_column_next then [row, [column + 1, @columns - 1].min]
-        when :first then [0, column]
-        when :last then [@rows - 1, column]
+        when :previous_option, :extend_previous then [step(row, -1, @rows, @hidden_rows), column]
+        when :next_option, :extend_next then [step(row, 1, @rows, @hidden_rows), column]
+        when :previous_column, :extend_column_previous then [row, step(column, -1, @columns, @hidden_columns)]
+        when :next_column, :extend_column_next then [row, step(column, 1, @columns, @hidden_columns)]
+        when :first then [step(row, 1, @rows, @hidden_rows, from: 0), column]
+        when :last then [step(row, -1, @rows, @hidden_rows, from: @rows - 1), column]
         when :select_all
           return false if @rows.zero? || @columns.zero?
           @selection = [Area.new(rows: 0...@rows, columns: 0...@columns)].freeze

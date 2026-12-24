@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Continue keyboard movement in a `Grid` from a selection that the application sets, and step over hidden rows and columns.
 - Draw nothing inside an empty clip. Content scrolled out of nested clipped containers could leave one-pixel lines at fractional positions.
 
 ## 0.12.5 — 2026-12-24
