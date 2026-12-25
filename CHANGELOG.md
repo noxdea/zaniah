@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Render software frames with much text in about a quarter less time. The time no longer grows with the square of the glyph count.
 - Join emoji sequences such as families, flags, skin tones, and keycaps on macOS, and shape Arabic, Hindi, and other scripts with the `morx` table of Apple fonts.
 - Keep a character whose font has no variant for a variation selector. "❤️" and "☺️" showed an empty box.
 - Draw decomposed text, such as "か" and a voiced mark in file names of macOS, with the composed glyph of the font.
