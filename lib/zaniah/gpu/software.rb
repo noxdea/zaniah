@@ -31,6 +31,8 @@ module Zaniah
 
       def render(scene, clear: "#0000")
         @pixels.replace(Color.parse(clear).to_a.map { |value| (value.clamp(0, 1) * 255).round }.pack("C4") * (@width * @height))
+        # Drawing slices the sprites, and an array copies itself on the first push after a slice.
+        scene.sprites
         scene.each_command do |kind, offset, clip|
           bounds = clip ? @viewport.intersect(pixel_clip(clip)) : @viewport
           case kind
@@ -299,6 +301,7 @@ module Zaniah
           if texels
             texture_y = texel(d * (pixel_y + 0.5) + ty, y, height, source_y, source_height, texture.height)
             next unless texture_y
+            next blend_mask(data, texture_y * stride, texels, columns.begin, pixel_y, red, green, blue, alpha) if mask
           end
           columns.each_with_index do |pixel_x, column|
             if texels
@@ -354,6 +357,31 @@ module Zaniah
         end
       end
 
+      # One row of a mask, such as a glyph: #blend for each pixel, without a call for those over an opaque one.
+      def blend_mask(data, row, texels, x, y, red, green, blue, opacity)
+        pixels = @pixels
+        index = (y * @width + x) * 4 - 4
+        column = -1
+        length = texels.length
+        while (column += 1) < length
+          index += 4
+          texel = texels[column] or next
+          value = data.getbyte(row + texel)
+          next if value.zero?
+          alpha = opacity * value / 255.0
+          next blend(x + column, y, red, green, blue, alpha) if alpha <= 0 || pixels.getbyte(index + 3) != 255
+
+          alpha = 1 if alpha > 1
+          remaining = 1 - alpha
+          result = red * alpha + pixels.getbyte(index) / 255.0 * remaining
+          pixels.setbyte(index, result <= 0 ? 0 : result >= 1 ? 255 : (result * 255).round)
+          result = green * alpha + pixels.getbyte(index + 1) / 255.0 * remaining
+          pixels.setbyte(index + 1, result <= 0 ? 0 : result >= 1 ? 255 : (result * 255).round)
+          result = blue * alpha + pixels.getbyte(index + 2) / 255.0 * remaining
+          pixels.setbyte(index + 2, result <= 0 ? 0 : result >= 1 ? 255 : (result * 255).round)
+        end
+      end
+
       def blend(x, y, red, green, blue, alpha)
         return if alpha <= 0
         index = (y * @width + x) * 4
@@ -371,11 +399,10 @@ module Zaniah
       end
 
       def transformed_bounds(x, y, width, height, matrix)
-        points = [[x, y], [x + width, y], [x, y + height], [x + width, y + height]].map do |px, py|
-          matrix.apply(Point.new(px, py))
-        end
-        left, right = points.map(&:x).minmax
-        top, bottom = points.map(&:y).minmax
+        a, b, c, d, tx, ty = matrix.to_a
+        far_x, far_y = x + width, y + height
+        left, right = [a * x + c * y + tx, a * far_x + c * y + tx, a * x + c * far_y + tx, a * far_x + c * far_y + tx].minmax
+        top, bottom = [b * x + d * y + ty, b * far_x + d * y + ty, b * x + d * far_y + ty, b * far_x + d * far_y + ty].minmax
         Bounds.new(left, top, right - left, bottom - top)
       end
 
