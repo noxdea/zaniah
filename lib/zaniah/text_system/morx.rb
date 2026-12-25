@@ -41,15 +41,15 @@ module Zaniah
 
       def read_chains
         at = 8
-        Array.new(@data.u32(4)) do
+        records(at, @data.u32(4), 16) do
           defaults, length, feature_count, subtable_count = Array.new(4) { |index| @data.u32(at + index * 4) }
           raise Error, "invalid morx chain" if length < 16
-          settings = Array.new(feature_count) do |index|
+          settings = records(at + 16, feature_count, 12) do |index|
             entry = at + 16 + index * 12
             [[@data.u16(entry), @data.u16(entry + 2)], @data.u32(entry + 4), @data.u32(entry + 8)]
           end
           cursor = at + 16 + feature_count * 12
-          subtables = Array.new(subtable_count) do
+          subtables = records(cursor, subtable_count, 12) do
             size, coverage, flags = Array.new(3) { |index| @data.u32(cursor + index * 4) }
             raise Error, "invalid morx subtable" if size < 12
             Subtable.new(coverage & 0xff, coverage, flags, cursor + 12).tap { cursor += size }
@@ -57,6 +57,12 @@ module Zaniah
           at += length
           [defaults, settings, subtables]
         end
+      end
+
+      # A damaged count would otherwise reserve gigabytes before the first record is read.
+      def records(at, count, size, &block)
+        @data.check(at, count * size)
+        Array.new(count, &block)
       end
 
       # The subtables in use, and the glyphs that can make one of them change the text if that is known.

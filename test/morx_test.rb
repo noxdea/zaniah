@@ -103,6 +103,11 @@ class MorxTest < Minitest::Test
   def test_a_damaged_table_leaves_the_text
     table = morx([2, ligature])
     (0...table.bytesize - 4).step(3) { |size| assert_equal [1, 2], shape(table.byteslice(0, size), [1, 2]).map(&:id) }
+    [4, 16, 20].each do |count|
+      damaged = table.dup
+      damaged[count, 4] = [0xffffffff].pack("N")
+      assert_equal [1, 2], shape(damaged, [1, 2]).map(&:id)
+    end
     random = Random.new(1)
     300.times do
       damaged = table.dup
