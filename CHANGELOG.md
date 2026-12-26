@@ -12,6 +12,7 @@
 - Lay out long `RichText` with many styles in nearly linear time. A text of 1,000 lines and 3,000 styled spans takes 1.4 instead of 6.9 seconds.
 - Align the cells of a `Table` with their headers instead of centering them, and give the editor the width of its cell.
 - Continue keyboard movement in a `Grid` from a selection that the application sets, and step over hidden rows and columns.
+- Return from writing the clipboard on X11 only once other programs can read the new content.
 - Draw nothing inside an empty clip. Content scrolled out of nested clipped containers could leave one-pixel lines at fractional positions.
 
 ## 0.12.5 — 2026-12-24

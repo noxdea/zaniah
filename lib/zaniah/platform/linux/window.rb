@@ -432,7 +432,7 @@ module Zaniah
           super
           @clipboard_formats = items.each_with_object({}) { |item, formats| item.formats.each { |type, data| formats[type] ||= data } }
           x(:XSetSelectionOwner, [P, L, L, L], I, @display, atom("CLIPBOARD"), @handle, 0)
-          x(:XFlush, [P], I, @display)
+          x(:XSync, [P, I], I, @display, 0) # Another program may read the clipboard as soon as this returns.
           items
         end
         def clipboard=(value)
