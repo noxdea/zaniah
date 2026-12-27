@@ -1,0 +1,11 @@
+module Zaniah
+  module Unicode
+    module Script
+      def self.tag: (String character) -> String?
+    end
+    module MarkOrder
+      def self.characters: (String text) -> Array[[String, Integer, Integer]]
+      def self.combining_class: (Integer point) -> Integer
+    end
+  end
+end

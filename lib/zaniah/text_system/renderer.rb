@@ -113,7 +113,7 @@ module Zaniah
         line = layout_line(text, size: size)
         if @cache_dir
           identity = [Zaniah::VERSION, Alhena::VERSION, @raster_identity, RUBY_PLATFORM, scale, size.to_f, text,
-            line.glyphs.map { |glyph| [font_identity(glyph.font), glyph.id, glyph.x, glyph.advance] }]
+            line.glyphs.map { |glyph| [font_identity(glyph.font), glyph.id, glyph.x, glyph.y, glyph.advance] }]
           key = Digest::SHA256.hexdigest(JSON.generate(identity))
           mono, color = %w[mono color].map { |kind| File.join(@cache_dir, "#{key}-#{kind}.atlas") }
           mono_loaded, color_loaded = @atlas.load_cache(mono, key: key, preserve: true), @color_atlas.load_cache(color, key: key, preserve: true)
@@ -150,7 +150,7 @@ module Zaniah
         flush = lambda do
           next if group.empty?
           scene.record_vector(Vector::GlyphRun, font: key[0], size: line.size,
-            glyphs: group.map { |glyph| [glyph.id, x + glyph.x, y].freeze }.freeze,
+            glyphs: group.map { |glyph| [glyph.id, x + glyph.x, y + glyph.y].freeze }.freeze,
             color: key[1], text: text,
             clusters: group.map { |glyph| [glyph.start, glyph.finish].freeze }.freeze)
           group.clear
@@ -250,7 +250,7 @@ module Zaniah
               transform = [1, 0, 0, 1, 0, 0]
             end
           else
-            sprite_x, sprite_y = (position.floor + entry.left) / scale, ((y * scale).floor - entry.top) / scale
+            sprite_x, sprite_y = (position.floor + entry.left) / scale, ((y * scale).floor + (glyph.y * scale).round - entry.top) / scale
             transform = [1, 0, 0, 1, 0, 0]
           end
           values.push(sprite_x, sprite_y, entry.width / scale, entry.height / scale,

@@ -185,7 +185,7 @@ module Zaniah
 
       def append_layout(glyphs, carets, line, byte, x)
         line.glyphs.each do |glyph|
-          glyphs << Glyph.new(glyph.font, glyph.id, glyph.start + byte, glyph.finish + byte, glyph.x + x, glyph.advance)
+          glyphs << Glyph.new(glyph.font, glyph.id, glyph.start + byte, glyph.finish + byte, glyph.x + x, glyph.advance, glyph.y)
         end
         line.carets.drop(1).each { |offset, position| carets << [offset + byte, position + x] }
       end
@@ -284,19 +284,25 @@ module Zaniah
           shift = ->(x) { ((positions.bsearch_index { |position| position >= x } || positions.length - 1) * @letter_spacing) }
           visual = line.visual_carets.map { |byte, affinity, x| [byte, affinity, x + shift.call(x)] }
           carets = line.carets.map { |byte, x| [byte, x + shift.call(x)] }
-          glyphs = line.glyphs.map { |glyph| glyph.with(x: glyph.x + shift.call(glyph.x)) }
+          # A mark moves with its letter, which may begin on the other side of a caret.
+          letters = line.glyphs.reject { |glyph| glyph.advance.zero? }.to_h { |glyph| [grapheme(line, glyph), glyph.x] }
+          glyphs = line.glyphs.map do |glyph|
+            glyph.with(x: glyph.x + shift.call(glyph.advance.zero? ? letters.fetch(grapheme(line, glyph), glyph.x) : glyph.x))
+          end
           return LineLayout.new(line.text, glyphs.freeze, line.width + (positions.length - 1) * @letter_spacing,
             line.ascent, line.descent, line.size, carets.freeze, visual.freeze, line.writing_mode)
         end
         last = line.carets.length - 1
         carets = line.carets.each_with_index.map { |(byte, x), index| [byte, x + [index, last - 1].min.clamp(0, last) * @letter_spacing] }
         glyphs = line.glyphs.map do |glyph|
-          index = line.carets.bsearch_index { |byte, _| byte >= glyph.start } || line.carets.length - 1
-          Glyph.new(glyph.font, glyph.id, glyph.start, glyph.finish, glyph.x + index * @letter_spacing, glyph.advance)
+          index = grapheme(line, glyph)
+          Glyph.new(glyph.font, glyph.id, glyph.start, glyph.finish, glyph.x + index * @letter_spacing, glyph.advance, glyph.y)
         end
         trailing = line.width - line.carets.last.last
         LineLayout.new(line.text, glyphs.freeze, carets.last.last + trailing, line.ascent, line.descent, line.size, carets.freeze, nil, line.writing_mode)
       end
+
+      def grapheme(line, glyph) = (line.carets.bsearch_index { |byte, _| byte > glyph.start } || line.carets.length) - 1
 
       def justified(line)
         spaces = []
@@ -305,7 +311,7 @@ module Zaniah
         extra = (@limit - line.width) / spaces.length
         shift = ->(byte) { spaces.count { |finish| finish <= byte } * extra }
         carets = line.carets.map { |byte, x| [byte, x + shift.call(byte)] }
-        glyphs = line.glyphs.map { |glyph| Glyph.new(glyph.font, glyph.id, glyph.start, glyph.finish, glyph.x + shift.call(glyph.start), glyph.advance) }
+        glyphs = line.glyphs.map { |glyph| Glyph.new(glyph.font, glyph.id, glyph.start, glyph.finish, glyph.x + shift.call(glyph.start), glyph.advance, glyph.y) }
         LineLayout.new(line.text, glyphs.freeze, @limit, line.ascent, line.descent, line.size, carets.freeze, nil, line.writing_mode)
       end
 

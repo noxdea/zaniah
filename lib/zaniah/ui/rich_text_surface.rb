@@ -380,7 +380,7 @@ module Zaniah
           carets = layout.carets.map { |byte, x| [byte, x + shift.call(part.start + byte - range.begin)] }.freeze
           glyphs = layout.glyphs.map do |glyph|
             TextSystem::Glyph.new(glyph.font, glyph.id, glyph.start, glyph.finish,
-              glyph.x + shift.call(part.start + glyph.start - range.begin), glyph.advance)
+              glyph.x + shift.call(part.start + glyph.start - range.begin), glyph.advance, glyph.y)
           end.freeze
           visual_carets = layout.visual_carets&.map do |byte, affinity, x|
             [byte, affinity, x + shift.call(part.start + byte - range.begin)]
@@ -525,7 +525,7 @@ module Zaniah
         return line if line.carets.length < 2
         shifted = line.carets.each_with_index.map { |(byte, x), i| [byte, x + i * amount] }
         glyphs = line.glyphs.map do |glyph|
-          index = line.carets.bsearch_index { |byte, _| byte >= glyph.start } || 0
+          index = (line.carets.bsearch_index { |byte, _| byte > glyph.start } || line.carets.length) - 1
           glyph.with(x: glyph.x + index * amount)
         end
         visual = line.visual_carets&.map do |byte, affinity, x|

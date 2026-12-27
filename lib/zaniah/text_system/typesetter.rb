@@ -3,6 +3,7 @@
 require_relative "font_db"
 require_relative "glyph"
 require_relative "line_layout"
+require_relative "../unicode/mark_order"
 require_relative "shaper"
 
 module Zaniah
@@ -12,6 +13,9 @@ module Zaniah
     class Typesetter
       COMBINING = /[\p{Mn}\u{1161}-\u{1175}\u{11A8}-\u{11C2}]/
       EMOJI_SEQUENCE = /\p{Emoji}\u{FE0F}|[0-9#*]\u{20E3}|\p{Extended_Pictographic}\p{Emoji_Modifier}?\u{200D}/
+      # Characters that look like another one, for fonts that have only that.
+      LOOKALIKES = {0xA0 => 0x20, 0x2011 => 0x2010}.freeze
+      INVISIBLE = /[\u00AD\u034F\u115F\u1160\u180B-\u180F\u200B-\u200F\u2060-\u206F\uFEFF\u{E0000}-\u{E0FFF}]/
       EMPTY_FEATURES = {}.freeze
       attr_reader :font_db, :font, :shaper, :segmenter
 
@@ -120,52 +124,60 @@ module Zaniah
       end
 
       def glyphs_for(text, font, size, mirror: false, vertical: false)
-        x, offset, glyphs = 0.0, 0, []
+        x, glyphs, letters = 0.0, [], nil
         emoji = emoji_sequences(text)
-        text.each_char do |character|
-          if Unicode::Bidi.control?(character.ord)
-            offset += character.bytesize
+        Unicode::MarkOrder.characters(text).each do |character, start, finish|
+          code = character.ord
+          next if Unicode::Bidi.control?(code)
+          if code >= 0x0300 && !glyphs.empty? && (joined = variant(glyphs, letters, character, finish, x) || compose(glyphs.last, letters, character, finish, size, vertical))
+            x = joined.x + joined.advance
+            glyphs[-1] = joined
+            letters += character
             next
           end
-          if (character.ord.between?(0xFE00, 0xFE0F) || character.ord.between?(0xE0100, 0xE01EF)) && !glyphs.empty?
-            previous = glyphs.pop
-            base = text.byteslice(previous.start, previous.finish - previous.start).each_char.first
-            id = previous.font.glyph_id(base, variation_selector: character.ord)
-            # Most fonts have no variant for the selector, which then changes nothing.
-            id = previous.id if id.zero?
-            glyphs << Glyph.new(previous.font, id, previous.start, offset + character.bytesize, previous.x, previous.advance)
-            offset += character.bytesize
-            next
-          end
-          if character.ord >= 0x0300 && !glyphs.empty? && character.match?(COMBINING) && (composed = compose(glyphs.last, text, character, size, vertical))
-            x = composed.x + composed.advance
-            glyphs[-1] = composed
-            offset += character.bytesize
-            next
-          end
-          point = mirror ? Unicode::Bidi.mirrored(character.ord) : character.ord
-          selected = @font_db.fallback(emoji&.any? { |range| range.cover?(offset) } ? 0x1F600 : point, font)
+          point = mirror ? Unicode::Bidi.mirrored(code) : code
+          selected = same_font(glyphs.last, character) if code >= 0xA0
+          selected ||= @font_db.fallback(emoji&.any? { |range| range.cover?(start) } ? 0x1F600 : point, font)
           selected = @font_db.fallback(point, font) if emoji && selected.glyph_id(point).zero?
           id = selected.glyph_id(point)
+          id = selected.glyph_id(LOOKALIKES[code]) if id.zero? && LOOKALIKES.key?(code)
+          id = selected.glyph_id(0x20) if id.zero? && code >= 0xA0 && character.match?(INVISIBLE)
           advance = if vertical && selected.tables.key?("vmtx") && selected.tables.key?("vhea") &&
               selected.method(:advance).parameters.any? { |kind, name| name == :vertical && %i[key keyreq].include?(kind) }
             selected.advance(id, size: size, vertical: true)
           else
             selected.advance(id, size: size)
           end
-          glyphs << Glyph.new(selected, id, offset, offset + character.bytesize, x, advance)
+          glyphs << Glyph.new(selected, id, start, finish, x, advance)
+          letters = character
           x += advance
-          offset += character.bytesize
         end
         glyphs
       end
 
+      # The form of a glyph that a variation selector asks for.
+      def variant(glyphs, letters, character, finish, x)
+        return unless character.match?(/[\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/)
+        previous = glyphs.last
+        id = previous.font.glyph_id(letters[0], variation_selector: character.ord)
+        # The font may choose the form by substitution instead. Most fonts have no other form.
+        return if id.zero? && !character.match?(/[\uFE0E\uFE0F]/) && !previous.font.glyph_id(character.ord).zero?
+        previous.with(id: id.zero? ? previous.id : id, finish: finish)
+      end
+
+      # Marks and joiners work only in the font of the letter before them.
+      def same_font(previous, character)
+        return unless previous && character.match?(/[\p{M}\u200B-\u200D\u2060]/)
+        previous.font if character.match?(INVISIBLE) || !previous.font.glyph_id(character.ord).zero?
+      end
+
       # The single glyph for a letter and its mark, as in the decomposed file names of macOS.
-      def compose(glyph, text, character, size, vertical)
-        value = (text.byteslice(glyph.start, glyph.finish - glyph.start) + character).unicode_normalize(:nfc)
+      def compose(glyph, letters, character, finish, size, vertical)
+        return unless character.match?(COMBINING)
+        value = (letters + character).unicode_normalize(:nfc)
         id = value.length == 1 ? glyph.font.glyph_id(value.ord) : 0
         return if id.zero?
-        glyph.with(id: id, finish: glyph.finish + character.bytesize, advance: vertical ? glyph.advance : glyph.font.advance(id, size: size))
+        glyph.with(id: id, finish: [glyph.finish, finish].max, advance: vertical ? glyph.advance : glyph.font.advance(id, size: size))
       end
 
       # Byte ranges of sequences that only an emoji font can join, such as a keycap or a family.
@@ -188,7 +200,8 @@ module Zaniah
         valid = glyphs.is_a?(Array) && glyphs.all? do |glyph|
           glyph.is_a?(Glyph) && glyph.start.is_a?(Integer) && glyph.finish.is_a?(Integer) &&
             glyph.start >= 0 && glyph.finish.between?(glyph.start + 1, text.bytesize) &&
-            glyph.x.is_a?(Numeric) && glyph.x.finite? && glyph.advance.is_a?(Numeric) && glyph.advance.finite?
+            glyph.x.is_a?(Numeric) && glyph.x.finite? && glyph.advance.is_a?(Numeric) && glyph.advance.finite? &&
+            glyph.y.is_a?(Numeric) && glyph.y.finite?
         end
         raise Error, "shaper must return finite Glyph values with valid UTF-8 byte ranges" unless valid
         unless direction == :ltr || kwargs.key?(:direction)

@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "alhena"
+require "timeout"
 
 class ShaperTest < Minitest::Test
   T = Zaniah::TextSystem
@@ -271,6 +272,86 @@ class ShaperTest < Minitest::Test
     assert_equal [9, 9.5, 9, 9.5], shape(font, [1, 1, 1, 1]).map(&:advance)
     overlap = Font.new(GPOS: layout([lookup(2, pair(1, 1, [-100]))], features: {"kern" => [0]}))
     assert_equal [9, 9, 9, 10], shape(overlap, [1, 1, 1, 1]).map(&:advance)
+  end
+
+  def test_multiple_alternate_and_reverse_substitution
+    sequence = u16(1, 8, 1, 14) + coverage(1) + u16(2, 5, 6)
+    assert_equal [5, 6, 2], shape(Font.new(GSUB: layout([lookup(2, sequence)])), [1, 2]).map(&:id)
+    alternates = Font.new(GSUB: layout([lookup(3, sequence)], features: {"ss01" => [0]}))
+    assert_equal [1], shape(alternates, [1]).map(&:id)
+    assert_equal [5], shape(alternates, [1], features: {"ss01" => true}).map(&:id)
+    # Each glyph sees the glyph after it as it is after the substitution.
+    reverse = u16(1, 14, 0, 1, 22, 1, 5) + coverage(1) + u16(0) + coverage(5, 9)
+    assert_equal [5, 5, 9, 1], shape(Font.new(GSUB: layout([lookup(8, reverse)])), [1, 1, 9, 1]).map(&:id)
+  end
+
+  def test_unchained_context_and_removed_glyphs
+    rule = u16(1, 8, 1, 14) + coverage(1) + u16(1, 4) + u16(2, 1, 2, 1, 1)
+    font = Font.new(GSUB: layout([lookup(5, rule), lookup(1, single(2 => 20))]))
+    assert_equal [1, 20, 2], shape(font, [1, 2, 2]).map(&:id)
+    removal = u16(1, 8, 1, 14) + coverage(2) + u16(0)
+    result = shape(Font.new(GSUB: layout([lookup(2, removal)])), [1, 2, 3])
+    assert_equal [[1, 0, 2], [3, 2, 3]], result.map { |glyph| [glyph.id, glyph.start, glyph.finish] }
+  end
+
+  def anchor(x, y) = u16(1, x, y)
+
+  # Attaches mark 9, whose anchor is at 100, 0, to each row of anchors.
+  def attachment(targets, rows)
+    marks = u16(1, 0, 6) + anchor(100, 0)
+    header = u16(1, 12, 12 + coverage(9).bytesize, 1)
+    after = 12 + coverage(9).bytesize + coverage(targets).bytesize
+    header + u16(after, after + marks.bytesize) + coverage(9) + coverage(targets) + marks + rows
+  end
+
+  def test_marks_attach_to_bases_ligatures_and_marks
+    classes = gdef({1 => 1, 2 => 1, 9 => 3, 10 => 2})
+    base = attachment([1], u16(1, 4) + anchor(600, 500))
+    stacked = attachment([9], u16(1, 4) + anchor(100, 300))
+    font = Font.new(GPOS: layout([lookup(4, base), lookup(6, stacked)], features: {"mark" => [0], "mkmk" => [1]},
+      scripts: {"latn" => {nil => [0, 1]}}), GDEF: classes)
+    result = shape(font, [1, 9, 9, 2])
+    assert_equal [0.0, 5.0, 5.0, 10.0], result.map { |glyph| glyph.x.round(6) }
+    assert_equal [0.0, -5.0, -8.0, 0.0], result.map { |glyph| glyph.y.round(6) }
+    assert_equal [10.0, 0.0, 0.0, 10.0], result.map(&:advance)
+    rtl = shape(font, [1, 9], direction: :rtl)
+    assert_equal [[9, 5.0], [1, 0.0]], rtl.map { |glyph| [glyph.id, glyph.x.round(6)] }
+
+    # The mark between the parts belongs to the first of them, the one after them to the last.
+    parts = u16(1, 4) + u16(2, 6, 12) + anchor(200, 700) + anchor(800, 700)
+    ligated = Font.new(GSUB: layout([lookup(4, ligature([1, 2], 10), flags: 8)]),
+      GPOS: layout([lookup(5, attachment([10], parts))], features: {"mark" => [0]}), GDEF: classes)
+    assert_equal [0.0, 1.0, 7.0], shape(ligated, [1, 9, 2, 9]).map { |glyph| glyph.x.round(6) }
+  end
+
+  def test_many_marks_on_one_letter_stay_fast
+    base = attachment([1], u16(1, 4) + anchor(600, 500))
+    font = Font.new(GPOS: layout([lookup(4, base)], features: {"mark" => [0]}), GDEF: gdef({1 => 1, 9 => 3}))
+    result = Timeout.timeout(5) { shape(font, [1] + [9] * 20_000) }
+    assert_equal [5.0], result.drop(1).map { |glyph| glyph.x.round(6) }.uniq
+  end
+
+  def test_cursive_connections_stack_glyphs
+    entry_and_exit = u16(1, 10, 1, 16, 22) + coverage(1) + anchor(0, 200) + anchor(800, 0)
+    font = Font.new(GPOS: layout([lookup(3, entry_and_exit)], features: {"curs" => [0]}))
+    result = shape(font, [1, 1, 1])
+    assert_equal [0.0, 8.0, 16.0], result.map { |glyph| glyph.x.round(6) }
+    assert_equal [0.0, 2.0, 4.0], result.map { |glyph| glyph.y.round(6) }
+  end
+
+  def test_marks_without_positions_take_no_space_and_invisible_characters_vanish
+    font = Font.new
+    text = "a\u0327\u200Db"
+    result = T::Shaper.new.shape(arabic_glyphs(font, text, [1, 2, 3, 4]), size: 10, text: text)
+    assert_equal [1, 2, 0x20, 4], result.map(&:id)
+    assert_equal [10, 0.0, 0.0, 10], result.map(&:advance)
+  end
+
+  def test_mark_order_that_fonts_expect
+    order = ->(text) { Zaniah::Unicode::MarkOrder.characters(text) }
+    assert_equal [["ب", 0, 2], ["\u0651", 2, 6], ["\u064E", 2, 6]], order.call("ب\u064E\u0651")
+    assert_equal [["ก", 0, 3], ["\u0E4D", 3, 9], ["\u0E48", 3, 9], ["\u0E32", 3, 9]], order.call("ก\u0E48\u0E33")
+    assert_equal [["e", 0, 1], ["\u0301", 1, 3], ["\u0302", 3, 5]], order.call("e\u0301\u0302")
   end
 
   def test_source_script_inference_and_empty_shape

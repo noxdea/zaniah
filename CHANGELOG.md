@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Place marks on their letters, as in Arabic, Hebrew, Thai, and decomposed Latin text, and connect cursive glyphs. The shaper now applies every GSUB and GPOS lookup type, script-specific and requested features such as `"ss01"`, and feature variations of variable fonts. `TextSystem::Glyph` has a new member `y`; custom painters must add it.
+- Shape text up to three times as fast with fonts that have many kerning rules, such as Arial and Hiragino.
+- Split Thai and Lao sara am, and order marks as fonts expect.
 - Wrap words by the Unicode line breaking rules (UAX #14). Dates such as "2025-01-05", negative numbers, and text around no-break spaces and hyphens stay together, and a line can end between Japanese and Latin text and between Hangul syllables.
 - Render software frames with much text in about a quarter less time. The time no longer grows with the square of the glyph count.
 - Join emoji sequences such as families, flags, skin tones, and keycaps on macOS, and shape Arabic, Hindi, and other scripts with the `morx` table of Apple fonts.

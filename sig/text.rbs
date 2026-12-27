@@ -194,8 +194,9 @@ module Zaniah
       attr_reader finish: Integer
       attr_reader x: Numeric
       attr_reader advance: Numeric
-      def self.new: (_Font font, Integer id, Integer start, Integer finish, Numeric x, Numeric advance) -> Glyph
-                  | (font: _Font, id: Integer, start: Integer, finish: Integer, x: Numeric, advance: Numeric) -> Glyph
+      attr_reader y: Numeric
+      def self.new: (_Font font, Integer id, Integer start, Integer finish, Numeric x, Numeric advance, ?Numeric y) -> Glyph
+                  | (font: _Font, id: Integer, start: Integer, finish: Integer, x: Numeric, advance: Numeric, ?y: Numeric) -> Glyph
     end
     class LineLayout < Data
       attr_reader text: String

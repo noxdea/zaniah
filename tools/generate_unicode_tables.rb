@@ -122,4 +122,16 @@ File.write(File.join(root, "lib/zaniah/unicode/line_break_data.rb"), <<~RUBY)
 RUBY
 File.write(File.join(root, "test/fixtures/unicode/LineBreakTest.txt"), fetch.call("auxiliary/LineBreakTest.txt").gsub(/\t#.*/, ""))
 
+combining = property.call("extracted/DerivedCombiningClass.txt", :"0")
+combining_ranges = combining.each_with_index.chunk_while { |(a, _), (b, _)| a == b }
+  .filter_map { |run| [run.first[1], run.last[1], run.first[0].to_s.to_i] unless %i[0 Not_Reordered].include?(run.first[0]) }
+File.write(File.join(root, "lib/zaniah/unicode/combining_class_data.rb"), <<~RUBY)
+  # frozen_string_literal: true
+  # Generated from Unicode #{version} UCD; do not edit by hand.
+  # https://www.unicode.org/terms_of_use.html
+  module Zaniah::Unicode::CombiningClassData
+    RANGES = #{combining_ranges.inspect}.freeze
+  end
+RUBY
+
 puts "Unicode #{version}: #{ranges.length} ranges, #{brackets.length} brackets, #{mirrors.length} mirrors, #{rows.length} line break ranges"

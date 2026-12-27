@@ -51,16 +51,19 @@ Providers may implement `close`; the text system closes them when it closes.
 Custom mutable providers used by `fork` must also implement `layout_copy` and
 return an independent provider.
 
-The default Ruby shaper supports horizontal Latin, CJK, and kana text, including
-common OpenType ligatures, contextual substitutions, pair positioning, and
-legacy kerning. For Arabic-script OpenType fonts with GSUB, it selects
+The default Ruby shaper applies all GSUB and GPOS lookup types of a font to
+horizontal text: ligatures, contextual forms, kerning, marks on letters,
+ligatures, and other marks, and connected scripts. It also applies the feature
+variations of variable fonts, automatic fractions, and legacy kerning. `features:`
+turns features of the font on or off, such as `{"ss01" => true, "liga" => false}`.
+`Glyph#y` is the distance of a glyph below the baseline; a custom painter must add
+it. For Arabic-script OpenType fonts with GSUB, the shaper selects
 `isol`/`fina`/`medi`/`init` from Unicode 18 Joining_Type and then applies
 `rlig`; transparent marks and ZWJ/ZWNJ affect joining. The input `text:` is
 needed to select forms. Apple fonts with a `morx` table follow that table on
 horizontal lines, which includes the reordering of Indic scripts and the
-joining of emoji. Advanced Arabic substitutions, complete mark and cursive
-positioning, Indic reordering with GSUB, complete vertical GPOS positioning, and
-variation-index positioning still need an external shaper. The bundled Abel font has no Arabic
+joining of emoji. Reordering of Indic and Southeast Asian scripts with GSUB and
+vertical GPOS positioning still need an external shaper. The bundled Abel font has no Arabic
 glyphs. Vertical layout uses `vmtx` advances and GSUB `vert`/`vrt2` where
 available; fonts without vertical metrics retain horizontal advances.
 
