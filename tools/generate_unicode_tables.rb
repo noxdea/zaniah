@@ -134,4 +134,20 @@ File.write(File.join(root, "lib/zaniah/unicode/combining_class_data.rb"), <<~RUB
   end
 RUBY
 
+# OpenType tags differ from ISO 15924 for a few scripts.
+tags = {"Hira" => "kana", "Laoo" => "lao ", "Nkoo" => "nko ", "Vaii" => "vai ", "Yiii" => "yi  "}
+names = fetch.call("PropertyValueAliases.txt").scan(/^sc ; (\w+)\s*; (\w+)/).to_h { |code, name| [name, tags.fetch(code, code.downcase)] }
+script_ranges = fetch.call("Scripts.txt").scan(/^([0-9A-F]+)(?:\.\.([0-9A-F]+))?\s*; (\w+)/)
+  .reject { |_, _, name| %w[Common Inherited].include?(name) }
+  .map { |first, last, name| [first.to_i(16), (last || first).to_i(16), names.fetch(name)] }.sort
+  .chunk_while { |before, after| after[0] == before[1] + 1 && after[2] == before[2] }.map { |run| [run.first[0], run.last[1], run.first[2]] }
+File.write(File.join(root, "lib/zaniah/unicode/script_data.rb"), <<~RUBY)
+  # frozen_string_literal: true
+  # Generated from Unicode #{version} UCD; do not edit by hand.
+  # https://www.unicode.org/terms_of_use.html
+  module Zaniah::Unicode::ScriptData
+    RANGES = #{script_ranges.inspect}.freeze
+  end
+RUBY
+
 puts "Unicode #{version}: #{ranges.length} ranges, #{brackets.length} brackets, #{mirrors.length} mirrors, #{rows.length} line break ranges"
