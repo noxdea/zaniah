@@ -172,8 +172,9 @@ it does not implement `VORG`, vertical kerning/mark positioning, script-specific
 vertical baseline adjustment, or arbitrary sideways writing modes. Font support
 determines whether vertical glyph substitutions and metrics are available.
 
-Wrapping supports `:none`, `:word`, and `:anywhere`; Japanese kinsoku modes are
-`:push`, `:hanging`, and `:none`. Font fallback is selected per grapheme from the
+Wrapping supports `:none`, `:word`, and `:anywhere`. `:word` follows Unicode
+18.0's UAX #14, without a dictionary for Thai, Lao, Khmer, and Burmese words.
+Japanese kinsoku modes are `:push`, `:hanging`, and `:none`. Font fallback is selected per grapheme from the
 requested font through CJK, emoji, symbol, and general system faces. Colored
 COLR, CBDT, and sbix glyphs use the RGBA atlas.
 

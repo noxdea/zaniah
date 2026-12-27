@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Wrap words by the Unicode line breaking rules (UAX #14). Dates such as "2025-01-05", negative numbers, and text around no-break spaces and hyphens stay together, and a line can end between Japanese and Latin text and between Hangul syllables.
 - Render software frames with much text in about a quarter less time. The time no longer grows with the square of the glyph count.
 - Join emoji sequences such as families, flags, skin tones, and keycaps on macOS, and shape Arabic, Hindi, and other scripts with the `morx` table of Apple fonts.
 - Keep a character whose font has no variant for a variation selector. "❤️" and "☺️" showed an empty box.

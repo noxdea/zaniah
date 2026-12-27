@@ -1,0 +1,8 @@
+module Zaniah
+  module Unicode
+    module LineBreak
+      def self.offsets: (String text) ?{ (String char) -> [Symbol, bool]? } -> Array[Integer]
+      def self.line_class: (Integer point) -> [Symbol, bool]
+    end
+  end
+end

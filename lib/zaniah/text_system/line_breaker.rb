@@ -3,7 +3,6 @@
 module Zaniah
   module TextSystem
     class LineBreaker
-      # ponytail: simplified UAX #14; add property tables when unsupported scripts require them.
       def initialize(text, wrap: :word, kinsoku: :push, atomic_ranges: [])
         raise ArgumentError, "wrap must be none, word, or anywhere" unless %i[none word anywhere].include?(wrap)
         raise ArgumentError, "atomic ranges must be nonoverlapping byte ranges" unless atomic_ranges.is_a?(Array) &&
@@ -55,6 +54,7 @@ module Zaniah
         end
         bytes, total = [0], 0
         clusters.each { |cluster| bytes << (total += cluster.bytesize) }
+        ends = word_ends(segment) if @wrap == :word
         ranges, first, guess = [], 0, 16
         while first < clusters.length
           fit = fitting_end(first, clusters.length, guess) do |finish|
@@ -62,10 +62,8 @@ module Zaniah
             measure.call(candidate, base + bytes[first], base + bytes[finish]) <= width
           end
           guess = fit - first
-          last_word = fit
-          last_word -= 1 until last_word == first || break_after?(clusters[last_word - 1])
-          cut = fit == clusters.length ? fit : @wrap == :word && last_word > first ? last_word : fit
-          cut = Kinsoku.adjust(clusters, first, cut, @kinsoku) if cut < clusters.length
+          cut = fit == clusters.length ? fit : last_word_end(clusters, bytes, first, fit, ends)
+          cut ||= Kinsoku.adjust(clusters, first, fit, @kinsoku)
           ranges << (base + bytes[first]...base + bytes[cut])
           first = cut
         end
@@ -94,7 +92,21 @@ module Zaniah
         low
       end
 
-      def break_after?(cluster) = cluster.match?(/\s|[-‐‑‒–—\/]|[\p{Han}\p{Hiragana}\p{Katakana}]/)
+      # Where words end, as a set of byte offsets. Without kinsoku, Japanese
+      # punctuation may start or end a line like any other character.
+      def word_ends(segment)
+        override = ->(char) { [:ID, true] if Kinsoku::HEAD.include?(char) || Kinsoku::TAIL.include?(char) } if @kinsoku == :none
+        Unicode::LineBreak.offsets(segment, &override).to_h { |offset| [offset, true] }
+      end
+
+      def last_word_end(clusters, bytes, first, fit, ends)
+        return unless ends
+
+        fit += 1 while @kinsoku == :hanging && fit < clusters.length && Kinsoku::HEAD.include?(clusters[fit])
+        return fit if fit == clusters.length
+
+        fit.downto(first + 1).find { |index| ends[bytes[index]] }
+      end
     end
   end
 end

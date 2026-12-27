@@ -23,6 +23,7 @@ require_relative "zaniah/style/shadow"
 require_relative "zaniah/style/ring"
 require_relative "zaniah/unicode"
 require_relative "zaniah/unicode/bidi"
+Zaniah::Unicode.autoload(:LineBreak, File.expand_path("zaniah/unicode/line_break", __dir__))
 require_relative "zaniah/text_selection"
 require_relative "zaniah/text_buffer"
 require_relative "zaniah/scene"
