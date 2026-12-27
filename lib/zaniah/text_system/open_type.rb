@@ -11,7 +11,7 @@ module Zaniah
       # A glyph while it is shaped. Marks keep the ligature and the component that they belong to.
       class Item
         attr_accessor :id, :start, :finish, :advance, :x, :y, :klass, :mask, :ignorable, :substituted, :multiplied,
-          :ligature, :component, :components, :parent, :cursive
+          :ligature, :component, :components, :parent, :cursive, :ligated, :changed, :syllable, :category, :position, :within_word
 
         def initialize(id, start, finish, advance, klass, ignorable)
           @id, @start, @finish, @advance, @klass, @ignorable = id, start, finish, advance, klass, ignorable
@@ -25,10 +25,17 @@ module Zaniah
       end
 
       Lookup = Struct.new(:type, :flags, :subtables, :mark_set)
-      Step = Struct.new(:lookup, :bit, :mask, :joiners)
+      Step = Struct.new(:lookup, :bit, :mask, :joiners, :within, :tags)
       # The bits tell for each glyph which steps can start at it. Most text needs only a few of them.
-      Plan = Struct.new(:stages, :bits, :features)
-      Run = Struct.new(:items, :plan, :needed, :mask, :joiners, :budget, :size, :factor, :rtl, :ligatures, :bases, :heights)
+      Plan = Struct.new(:stages, :bits, :features, :table) do
+        def feature?(tag) = features.include?(tag)
+
+        # Whether the lookups of a feature that has its own stage take these glyphs, and no others if alone.
+        def replaces?(tag, ids, alone:)
+          table.replaces?(stages.find { |stage| stage.is_a?(Array) && stage.first&.tags&.include?(tag) } || [], ids, alone)
+        end
+      end
+      Run = Struct.new(:items, :plan, :needed, :mask, :joiners, :syllable, :budget, :size, :factor, :rtl, :ligatures, :bases, :heights)
 
       attr_reader :data
 
@@ -44,34 +51,55 @@ module Zaniah
 
       def glyph_class(id) = @glyph_classes && @glyph_classes[id]
 
-      # Stages are lists of feature tags. Masks limit a feature to the items that carry its bit.
-      def plan(scripts, language, stages, masks: {}, joiners: true)
-        @plans[[scripts, language, stages, joiners]] ||= begin
+      # The first of the script tags that the table has.
+      def script(tags) = [*tags, "DFLT"].find { |tag| scripts.key?(tag) }
+
+      # Stages are lists of feature tags, or names of steps that the caller takes between them.
+      # Masks limit a feature to the items that carry its bit. Joiners tells which of them a feature
+      # passes: 0 for none, 1 for ZWNJ around its glyphs, 2 for both. Features within syllables do not cross them.
+      def plan(scripts, language, stages, masks: {}, joiners: {}, within: [])
+        @plans[[scripts, language, stages, masks, joiners]] ||= begin
           features = features(scripts, language)
           bit = -1
           steps = stages.each_with_index.map do |tags, stage|
-            found = Hash.new(0)
+            next tags if tags.is_a?(Symbol)
+            found = Hash.new { |hash, index| hash[index] = [] }
             features.each do |tag, index, required|
-              next unless tags.include?(tag) || (required && stage.zero? && stages.none? { |other| other.include?(tag) })
-              feature_lookups(index).each { |lookup| found[lookup] |= masks.fetch(tag, 1) }
+              next unless tags.include?(tag) || (required && stage.zero? && stages.none? { |other| other.is_a?(Array) && other.include?(tag) })
+              feature_lookups(index).each { |lookup| found[lookup] << tag }
             end
-            found.sort.map { |index, mask| Step.new(lookup(index), bit += 1, mask, joiners) }
+            found.sort.map do |index, names|
+              Step.new(lookup(index), bit += 1, names.inject(0) { |mask, tag| mask | masks.fetch(tag, 1) },
+                names.map { |tag| joiners.fetch(tag, 2) }.min, names.any? { |tag| within.include?(tag) }, names)
+            end
           end
-          flat = steps.flatten(1)
+          flat = steps.grep(Array).flatten(1)
           bits = Hash.new do |hash, id|
             hash[id] = flat.inject(0) { |value, step| starts?(step.lookup, id) ? value | 1 << step.bit : value }
           end
-          Plan.new(steps, bits, features.map(&:first))
+          Plan.new(steps, bits, features.map(&:first), self)
         end
       end
 
       def apply(items, plan, size:, rtl: false)
-        needed = items.inject(0) { |bits, item| bits | plan.bits[item.id] }
-        return if needed.zero?
-        run = Run.new(items, plan, needed, 1, true, [items.length * 1024, 16_384].max, size, size.to_f / @font.units_per_em, rtl, 0, {}, {})
+        needed = needed(items, plan)
+        return if needed.zero? && !block_given?
+        run = Run.new(items, plan, needed, 1, 2, nil, [items.length * 1024, 16_384].max, size, size.to_f / @font.units_per_em, rtl, 0, {}, {})
         plan.stages.each do |steps|
-          steps.each { |step| apply_step(run, step) unless run.needed[step.bit].zero? }
-          yield run if block_given?
+          if steps.is_a?(Symbol)
+            yield steps
+            run.needed = needed(items, plan)
+          else
+            steps.each { |step| apply_step(run, step) unless run.needed[step.bit].zero? }
+          end
+        end
+      end
+
+      def replaces?(steps, ids, alone)
+        (@replaced ||= {}).fetch([steps.first&.bit, ids, alone]) do |key|
+          @replaced[key] = steps.any? do |step|
+            step.lookup.subtables.any? { |type, at| first_coverage(type, at)&.[](ids.first)&.then { |found| takes?(type, at, found, ids, alone) } }
+          end
         end
       end
 
@@ -97,6 +125,26 @@ module Zaniah
 
       private
 
+      def needed(items, plan) = items.inject(0) { |bits, item| bits | plan.bits[item.id] }
+
+      def takes?(type, at, found, ids, alone)
+        case type
+        when 4
+          set = list(at + 4)[found] or return false
+          list(at + set).any? do |offset|
+            count = @data.u16(at + set + offset + 2)
+            count == ids.length && words(at + set + offset + 4, count - 1) == ids.drop(1)
+          end
+        when 5, 6
+          _, input, = matchers(type, at)
+          rules(type, at, ids.first).any? do |before, values, after, _|
+            values.length == ids.length - 1 && (!alone || (before.empty? && after.empty?)) &&
+              values.each_with_index.all? { |value, index| input.call(value, ids[index + 1]) }
+          end
+        else ids.length == 1
+        end
+      end
+
       def words(offset, count)
         @data.check(offset, count * 2)
         Array.new(count) { |i| @data.u16(offset + i * 2) }
@@ -111,10 +159,11 @@ module Zaniah
         Array.new(count) { |i| [@data.bytes(offset + 2 + i * 6, 4), base + @data.u16(offset + 6 + i * 6)] }.to_h
       end
 
+      def scripts = @scripts ||= records(@data.u16(4))
+
       # The tag, index, and necessity of each feature that the language uses.
-      def features(scripts, language)
-        available = records(@data.u16(4))
-        script = [*scripts, "DFLT"].filter_map { |tag| available[tag] }.first or return []
+      def features(tags, language)
+        script = scripts[script(tags)] or return []
         languages = records(script + 2, script)
         system = (language && languages[language.to_s]) || (@data.u16(script).positive? && script + @data.u16(script))
         return [] unless system
@@ -249,7 +298,10 @@ module Zaniah
         if !@positioning && lookup.subtables.first&.first == 8
           (items.length - 1).downto(0) { |at| apply_lookup(run, lookup, at, 0) if ready.call(items[at]) }
         else
-          index = (ready.call(items[index]) && apply_lookup(run, lookup, index, 0)) || index + 1 while index < items.length
+          while index < items.length
+            run.syllable = step.within ? items[index].syllable : nil
+            index = (ready.call(items[index]) && apply_lookup(run, lookup, index, 0)) || index + 1
+          end
         end
       end
 
@@ -291,16 +343,17 @@ module Zaniah
         while (index += step) >= 0 && (item = items[index])
           next if ignored?(lookup, item)
           passable = item.ignorable && passable?(item.ignorable, run, context)
-          return index if (context || item.mask & run.mask != 0) && (block_given? ? yield(item.id) : !passable)
+          return index if (context || item.mask & run.mask != 0) && (run.syllable.nil? || run.syllable == item.syllable) &&
+            (block_given? ? yield(item.id) : !passable)
           return unless passable
         end
       end
 
       def passable?(kind, run, context)
-        return true if @positioning
+        return kind != :zwj || run.joiners == 2 if @positioning
         case kind
-        when :zwnj then context
-        when :zwj then context || run.joiners
+        when :zwnj then context && run.joiners.positive?
+        when :zwj then context || run.joiners == 2
         else kind != :hidden
         end
       end
@@ -451,8 +504,7 @@ module Zaniah
       end
 
       def replace(run, item, id, klass = nil)
-        item.id, item.substituted, item.ignorable = id, true, nil
-        item.multiplied = false if klass == LIGATURE
+        item.id, item.substituted, item.changed, item.ignorable = id, true, true, nil
         item.klass = @glyph_classes ? @glyph_classes[id] : klass || item.klass
         run.needed |= run.plan.bits[id]
       end
@@ -529,7 +581,7 @@ module Zaniah
         if plain
           first.ligature, first.component, first.components = number, 0, counts.sum
         end
-        first.start, first.finish = start, finish
+        first.start, first.finish, first.ligated, first.multiplied = start, finish, true, false
         replace(run, first, id, plain ? LIGATURE : nil)
         positions.drop(1).reverse_each { |position| items.delete_at(position) }
       end

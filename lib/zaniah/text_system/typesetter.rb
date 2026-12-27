@@ -11,7 +11,7 @@ module Zaniah
     # Layout-only state can belong to a background worker without GPU atlases or
     # sharing the rendering thread's mutable caches. Providers are owner-local.
     class Typesetter
-      COMBINING = /[\p{Mn}\u{1161}-\u{1175}\u{11A8}-\u{11C2}]/
+      COMBINING = /[\p{M}\u{1161}-\u{1175}\u{11A8}-\u{11C2}]/
       EMOJI_SEQUENCE = /\p{Emoji}\u{FE0F}|[0-9#*]\u{20E3}|\p{Extended_Pictographic}\p{Emoji_Modifier}?\u{200D}/
       # Characters that look like another one, for fonts that have only that.
       LOOKALIKES = {0xA0 => 0x20, 0x2011 => 0x2010}.freeze
@@ -139,6 +139,16 @@ module Zaniah
           selected = same_font(glyphs.last, character) if code >= 0xA0
           selected ||= @font_db.fallback(emoji&.any? { |range| range.cover?(start) } ? 0x1F600 : point, font)
           selected = @font_db.fallback(point, font) if emoji && selected.glyph_id(point).zero?
+          if code >= 0x0900 && (parts = Syllables.parts(character)) && !selected.tables.key?("morx") &&
+              parts.none? { |part| selected.glyph_id(part.ord).zero? }
+            parts.each do |part|
+              id = selected.glyph_id(part.ord)
+              glyphs << Glyph.new(selected, id, start, finish, x, selected.advance(id, size: size))
+              x += glyphs.last.advance
+            end
+            letters = character
+            next
+          end
           id = selected.glyph_id(point)
           id = selected.glyph_id(LOOKALIKES[code]) if id.zero? && LOOKALIKES.key?(code)
           id = selected.glyph_id(0x20) if id.zero? && code >= 0xA0 && character.match?(INVISIBLE)
@@ -173,7 +183,7 @@ module Zaniah
 
       # The single glyph for a letter and its mark, as in the decomposed file names of macOS.
       def compose(glyph, letters, character, finish, size, vertical)
-        return unless character.match?(COMBINING)
+        return if !character.match?(COMBINING) || letters.match?(/\A\p{M}/)
         value = (letters + character).unicode_normalize(:nfc)
         id = value.length == 1 ? glyph.font.glyph_id(value.ord) : 0
         return if id.zero?
@@ -219,8 +229,9 @@ module Zaniah
         bytes = [0]
         text.each_char { |character| bytes << bytes.last + character.bytesize }
         runs = []
-        bidi.visual_order.each do |index|
-          level = bidi.levels[index]
+        levels = levels_with_joiners(bidi)
+        Unicode::Bidi.visual_order(levels).each do |index|
+          level = levels[index]
           if runs.last && runs.last[0] == level && (runs.last[2] - index).abs == 1
             runs.last[2] = index
           else
@@ -271,6 +282,17 @@ module Zaniah
         scale = size.to_f / font.units_per_em
         LineLayout.new(text, glyphs.freeze, x, font.ascent * scale, -font.descent * scale,
           size, carets.freeze, visual_carets.sort_by(&:last).freeze)
+      end
+
+      # The bidirectional algorithm leaves joiners out, but they must reach the shaper with their letters.
+      def levels_with_joiners(bidi)
+        levels = bidi.levels
+        return levels unless levels.include?(nil)
+        last = nil
+        before = levels.map { |level| last = level || last }
+        last = nil
+        after = levels.reverse.map { |level| last = level || last }.reverse
+        before.zip(after).map { |pair| pair.compact.max || bidi.paragraph_level }
       end
 
       def carets_for(glyphs, boundaries)

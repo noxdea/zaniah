@@ -4,6 +4,7 @@ require_relative "../unicode/arabic_joining"
 require_relative "../unicode/script"
 require_relative "morx"
 require_relative "open_type"
+require_relative "syllables"
 
 module Zaniah
   module TextSystem
@@ -14,18 +15,15 @@ module Zaniah
       STAGES = [%w[rvrn], %w[ltra ltrm rtla ccmp locl rlig calt clig liga rclt frac numr dnom vert vrt2]].freeze
       JOINING_STAGES = [%w[rvrn], %w[ltra ltrm rtla frac numr dnom ccmp locl], %w[isol], %w[fina], %w[medi], %w[init],
         %w[rlig], %w[calt], %w[rclt liga clig mset vert vrt2]].freeze
+      MARK_JOINERS = {"mark" => 1, "mkmk" => 1}.freeze
       POSITIONING = %w[abvm blwm mark mkmk curs dist kern].freeze
       # These features apply only to the glyphs that carry their bit.
       MASKS = {"isol" => 2, "fina" => 4, "medi" => 8, "init" => 16, "frac" => 32, "numr" => 64, "dnom" => 128}.freeze
+      SYLLABLE_STAGES = [%w[rvrn], %w[ltra ltrm rtla frac numr dnom]].freeze
       JOINING = ["arab", "syrc", "mand", "mong", "phag", "nko ", "mani", "adlm", "rohg", "sogd", "sogo", "chrs", "ougr", "phlp"].freeze
-      # Fonts for these scripts may have rules for the newer tag, the older one, or both.
-      NEWER_TAGS = {"beng" => "bng2", "deva" => "dev2", "gujr" => "gjr2", "guru" => "gur2", "knda" => "knd2",
-        "mlym" => "mlm2", "orya" => "ory2", "taml" => "tml2", "telu" => "tel2", "mymr" => "mym2"}.freeze
-      # The marks of these scripts take the space that the font gives them.
-      SPACING_MARKS = %w[beng deva gujr guru knda mlym orya taml telu khmr hang].freeze
       IGNORABLE = /[\u00AD\u034F\u061C\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFE00-\uFE0F\uFEFF\uFFF0-\uFFF8\u{1D173}-\u{1D17A}\u{E0000}-\u{E0FFF}]/
       HIDDEN = /[\u034F\u180B-\u180D\u180F\u{E0020}-\u{E007F}]/
-      Setup = Struct.new(:substitutions, :positions, :substitution, :positioning, :kern)
+      Setup = Struct.new(:substitutions, :positions, :substitution, :positioning, :kern, :syllables, :marks)
       private_constant(*constants(false))
 
       def initialize = (@tables, @setups, @scripts, @morx = {}.compare_by_identity, {}, {}, {}.compare_by_identity)
@@ -81,17 +79,19 @@ module Zaniah
         fraction = !morphed && text && !text.ascii_only? && text.include?("\u2044")
         setup = @setups[[font, tag, language, features, direction, vertical, fraction]] ||=
           setup(font, tag, language, features.dup.freeze, direction, vertical, fraction)
-        items = items(morphed || run, font, text, setup.substitution || setup.positioning)
+        layout = setup.substitution || setup.positioning
+        characters = characters(morphed || run, text) unless text.nil? || text.ascii_only?
+        items = items(morphed || run, characters, layout)
         unless morphed
           mark_forms(items, text) if JOINING.include?(tag) && text
           mark_fractions(items, text) if fraction
-          setup.substitution&.apply(items, setup.substitutions, size: size, rtl: direction == :rtl)
+          substitute(items, characters, font, setup, layout, size, direction == :rtl)
           items.each { |item| item.advance = font.advance(item.id, size: size) if item.substituted }
         end
         if vertical
           items.each { |item| item.advance = vertical_advance(font, item, size) }
         else
-          position(items, font, setup, size, direction == :rtl, SPACING_MARKS.include?(tag))
+          position(items, font, setup, size, direction == :rtl)
         end
         hide(items, font)
       end
@@ -102,15 +102,21 @@ module Zaniah
         left_out += %w[frac numr dnom] unless fraction
         left_out += features.reject { |_, enabled| enabled }.keys
         requested = features.select { |_, enabled| enabled }.keys
-        stages = (JOINING.include?(tag) ? JOINING_STAGES : STAGES).map { |tags| tags - (left_out - requested) }
+        scripts = Syllables.tags(tag)
+        substitution, positioning = table(font, "GSUB"), (table(font, "GPOS") unless vertical)
+        joining = JOINING.include?(tag)
+        syllables = Syllables.for(tag, substitution&.script(scripts), joining: joining)
+        left_out += syllables.left_out if syllables
+        stages = syllables ? [*SYLLABLE_STAGES, *syllables.stages] : joining ? JOINING_STAGES : STAGES
+        joiners = syllables ? syllables.strict : joining ? stages.flatten.to_h { |name| [name, 1] } : {}
+        stages = stages.map { |tags| tags.is_a?(Array) ? tags - (left_out - requested) : tags }
         extra = requested - stages.flatten
         stages = [*stages[0...-1], stages.last + extra]
-        scripts = [NEWER_TAGS[tag], tag].compact
-        substitution, positioning = table(font, "GSUB"), (table(font, "GPOS") unless vertical)
-        positions = positioning&.plan(scripts, language, [POSITIONING - left_out + extra])
+        positions = positioning&.plan(scripts, language, [POSITIONING - left_out + extra], joiners: MARK_JOINERS)
         kern = !vertical && !left_out.include?("kern") && !positions&.features&.include?("kern") && font.tables.key?("kern")
-        Setup.new(substitution&.plan(scripts, language, stages, masks: MASKS.except(*requested), joiners: !JOINING.include?(tag)),
-          positions, substitution, positioning, kern)
+        masks = MASKS.except(*requested).merge(syllables ? syllables.masks : {})
+        Setup.new(substitution&.plan(scripts, language, stages, masks: masks, joiners: joiners, within: syllables ? syllables.within : []),
+          positions, substitution, positioning, kern, syllables, syllables ? syllables.zero_marks : tag == "hang" ? :none : :late)
       end
 
       def table(font, tag)
@@ -118,29 +124,49 @@ module Zaniah
         (@tables[font] ||= {})[tag] ||= OpenType.new(font, tag)
       end
 
-      def items(glyphs, font, text, layout)
-        plain = text.nil? || text.ascii_only?
-        glyphs.map do |glyph|
-          character = text.byteslice(glyph.start...glyph.finish) unless plain
-          klass = layout&.glyph_class(glyph.id) || (character && mark?(character, glyph) ? OpenType::MARK : OpenType::BASE)
-          OpenType::Item.new(glyph.id, glyph.start, glyph.finish, glyph.advance, klass, character && ignorable(character))
+      # The character of each glyph. Reordered marks and the parts of a divided character share one range.
+      def characters(glyphs, text)
+        glyphs.chunk_while { |before, after| before.start == after.start && before.finish == after.finish }.flat_map do |group|
+          part = text.byteslice(group[0].start...group[0].finish)
+          next part if group.length == 1 && part.length == 1
+          next part.unicode_normalize(:nfc)[0] if group.length == 1
+          all = Unicode::MarkOrder.characters(part).map(&:first)
+          all = Syllables.characters(part) unless all.length == group.length
+          all.length == group.length ? all : [part[0]] * group.length
         end
       end
 
-      # Reordered marks share the range of their characters.
-      def mark?(characters, glyph)
-        return characters.match?(/\p{Mn}/) if characters.length == 1
-        characters.match?(/\p{Mn}/) && !characters.match?(/\A\P{M}/) &&
-          "\u0E4D\u0ECD#{characters}".scan(/\p{Mn}/).any? { |mark| glyph.font.glyph_id(mark.ord) == glyph.id }
+      def items(glyphs, characters, layout)
+        glyphs.each_with_index.map do |glyph, index|
+          character = characters && characters[index]
+          klass = layout&.glyph_class(glyph.id) || (character&.match?(/\p{Mn}/) ? OpenType::MARK : OpenType::BASE)
+          OpenType::Item.new(glyph.id, glyph.start, glyph.finish, glyph.advance, klass, character && ignorable(characters, index))
+        end
       end
 
-      def ignorable(character)
-        return unless character.length == 1 && character.match?(IGNORABLE)
+      def substitute(items, characters, font, setup, layout, size, rtl)
+        table, plan, syllables = setup.substitution, setup.substitutions, setup.syllables
+        return table&.apply(items, plan, size: size, rtl: rtl) unless syllables && characters
+        syllables.split(items, characters, font, layout)
+        step = ->(name) { syllables.call(name, items, font, layout, plan) }
+        table ? table.apply(items, plan, size: size, rtl: rtl, &step) : syllables.stages.grep(Symbol).each(&step)
+      end
+
+      def ignorable(characters, index)
+        character = characters[index]
+        return unless character.match?(IGNORABLE)
         case character
         when "\u200C" then :zwnj
         when "\u200D" then :zwj
+        when "\u034F" then joins_marks?(characters, index) ? :hidden : :plain
         else character.match?(HIDDEN) ? :hidden : :plain
         end
+      end
+
+      # Whether the grapheme joiner keeps marks from changing places.
+      def joins_marks?(characters, index)
+        before, after = [index - 1, index + 1].map { |at| at.negative? || at >= characters.length ? nil : Unicode::MarkOrder.combining_class(characters[at].ord) }
+        before.nil? || after.nil? || (after.positive? && before > after)
       end
 
       def mark_forms(items, text)
@@ -161,18 +187,22 @@ module Zaniah
         end
       end
 
-      def position(items, font, setup, size, rtl, spacing_marks)
+      def position(items, font, setup, size, rtl)
+        narrow_marks(items, setup, rtl) if setup.marks == :early
         setup.positioning&.apply(items, setup.positions, size: size, rtl: rtl)
         kern(items, font, size.to_f / font.units_per_em, rtl) if setup.kern
-        unless spacing_marks
-          items.each do |item|
-            next unless item.klass == OpenType::MARK
-            item.x -= item.advance unless setup.positioning || rtl
-            item.advance = 0.0
-          end
-        end
+        narrow_marks(items, setup, rtl) if setup.marks == :late
         items.each { |item| item.advance = 0.0 if item.ignorable }
         OpenType.settle(items, rtl: rtl) if setup.positioning
+      end
+
+      # Marks take no space. Without positions from the font, they stand over the glyph before them.
+      def narrow_marks(items, setup, rtl)
+        items.each do |item|
+          next unless item.klass == OpenType::MARK
+          item.x -= item.advance unless setup.positioning || rtl
+          item.advance = 0.0
+        end
       end
 
       # Joiners and other invisible characters have done their work.

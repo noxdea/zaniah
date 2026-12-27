@@ -143,4 +143,5 @@ Bug reports and pull requests are welcome. See the
 ## License
 
 Zaniah is released under the [MIT License](LICENSE.txt). Included font notices
-remain alongside the font files.
+remain alongside the font files. The syllable rules of the text shaper come from
+HarfBuzz under [its license](LICENSE-HarfBuzz.txt).

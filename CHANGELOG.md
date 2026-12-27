@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Shape Indic and Southeast Asian scripts with OpenType fonts, as on Linux and Windows. Vowel signs of Devanagari, Bengali, Tamil, Khmer, Burmese, Sinhala, Javanese, and about 90 other scripts stand in their places, and conjuncts join. macOS fonts already did this with their own tables.
+- Keep zero-width joiners and nonjoiners with their letters in right-to-left text. An Arabic letter followed by a joiner, as in abbreviations, kept its isolated form.
+- Inspect the elements of a window in about half the time.
 - Place marks on their letters, as in Arabic, Hebrew, Thai, and decomposed Latin text, and connect cursive glyphs. The shaper now applies every GSUB and GPOS lookup type, script-specific and requested features such as `"ss01"`, and feature variations of variable fonts. `TextSystem::Glyph` has a new member `y`; custom painters must add it.
 - Shape text up to three times as fast with fonts that have many kerning rules, such as Arial and Hiragino.
 - Split Thai and Lao sara am, and order marks as fonts expect.

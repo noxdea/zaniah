@@ -60,11 +60,13 @@ turns features of the font on or off, such as `{"ss01" => true, "liga" => false}
 it. For Arabic-script OpenType fonts with GSUB, the shaper selects
 `isol`/`fina`/`medi`/`init` from Unicode 18 Joining_Type and then applies
 `rlig`; transparent marks and ZWJ/ZWNJ affect joining. The input `text:` is
-needed to select forms. Apple fonts with a `morx` table follow that table on
-horizontal lines, which includes the reordering of Indic scripts and the
-joining of emoji. Reordering of Indic and Southeast Asian scripts with GSUB and
-vertical GPOS positioning still need an external shaper. The bundled Abel font has no Arabic
-glyphs. Vertical layout uses `vmtx` advances and GSUB `vert`/`vrt2` where
+needed to select forms. Scripts whose letters change places within a syllable,
+such as Devanagari, Tamil, Khmer, Burmese, and Javanese, follow the rules of
+HarfBuzz; a vowel sign without a letter gets a dotted circle if the font has one.
+Glyphs that changed places share the byte range of their text. Apple fonts with a
+`morx` table follow that table on horizontal lines instead, which also joins emoji.
+Vertical GPOS positioning still needs an external shaper. The bundled Abel font
+has no Arabic glyphs. Vertical layout uses `vmtx` advances and GSUB `vert`/`vrt2` where
 available; fonts without vertical metrics retain horizontal advances.
 
 Built-in rasterizers are `:native`/`:alhena`, `:freetype`, `:coretext`

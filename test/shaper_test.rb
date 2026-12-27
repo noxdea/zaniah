@@ -354,6 +354,61 @@ class ShaperTest < Minitest::Test
     assert_equal [["e", 0, 1], ["\u0301", 1, 3], ["\u0302", 3, 5]], order.call("e\u0301\u0302")
   end
 
+  # The glyphs of a font whose glyph ids are code points.
+  def line(font, text)
+    database = Object.new
+    %i[find fallback].each { |name| database.define_singleton_method(name) { |*| font } }
+    T::Typesetter.new(font: font, font_db: database).layout_line(text, size: 10).glyphs
+  end
+
+  def order(font, text) = line(font, text).map { |glyph| [glyph.id].pack("U") }.join
+
+  def test_vowel_signs_stand_before_their_letters
+    font = Font.new
+    {"\u0915\u093F" => "\u093F\u0915", "\u0995\u09CB" => "\u09C7\u0995\u09BE", "\u0B95\u0BCA" => "\u0BC6\u0B95\u0BBE",
+     "\u1780\u17C5" => "\u17C1\u1780\u17C5", "\u1780\u17D2\u179A" => "\u17D2\u179A\u1780", "\u1000\u1031" => "\u1031\u1000",
+     "\uA98F\uA9BA" => "\uA9BA\uA98F", "\u0D9A\u0DD9" => "\u0DD9\u0D9A", "\u0915\u0915\u093F" => "\u0915\u093F\u0915"}.each do |text, expected|
+      assert_equal expected, order(font, text), text
+    end
+    assert_equal [[0, 6]], line(font, "\u0915\u093F").map { |glyph| [glyph.start, glyph.finish] }.uniq
+  end
+
+  def test_signs_without_a_letter_get_a_dotted_circle
+    font = Font.new
+    {"\u093F" => "\u093F\u25CC", "\u17B6" => "\u25CC\u17B6", "\u102C" => "\u25CC\u102C", "\uA9BA" => "\uA9BA\u25CC",
+     "\u0905\u093E" => "\u0905\u25CC\u093E", "\u0915 \u0941" => "\u0915 \u25CC\u0941"}.each do |text, expected|
+      assert_equal expected, order(font, text), text
+    end
+  end
+
+  def test_reph_and_conjuncts_follow_the_version_of_the_font
+    rules = [lookup(4, ligature([0x930, 0x94D], 500)), lookup(4, ligature([0x915, 0x94D], 501))]
+    font = Font.new(GSUB: layout(rules, features: {"rphf" => [0], "half" => [1]}, scripts: {"dev2" => {nil => [0, 1]}}))
+    assert_equal [0x915, 500], line(font, "\u0930\u094D\u0915").map(&:id)
+    assert_equal [0x93F, 501, 0x937], line(font, "\u0915\u094D\u0937\u093F").map(&:id)
+    assert_equal [0x93F, 0x937, 500], line(font, "\u0930\u094D\u0937\u093F").map(&:id)
+    # A joiner after the virama asks for the half form, a nonjoiner for the visible sign.
+    assert_equal [501, 0x20], line(font, "\u0915\u094D\u200D").map(&:id)
+    assert_equal [0x915, 0x94D, 0x20, 0x937], line(font, "\u0915\u094D\u200C\u0937").map(&:id)
+  end
+
+  def test_long_syllables_stay_fast
+    font = Font.new
+    result = Timeout.timeout(5) { [line(font, "\u0915" + "\u093F" * 10_000), line(font, "\uA98F" + "\uA9BA" * 10_000)] }
+    assert_operator result.map(&:length).min, :>, 10_000
+  end
+
+  def test_joiners_shape_the_letters_beside_them
+    features = {"init" => [0], "medi" => [1], "fina" => [2]}
+    letters = [0x647, 0x645, 0x6CC, 0x62E]
+    forms = [1, 2, 3].map { |form| lookup(1, single(letters.to_h { |id| [id, id + form * 0x1000] })) }
+    font = Font.new(GSUB: layout(forms, features: features, scripts: {"arab" => {nil => [0, 1, 2]}}))
+    assert_equal [0x1647], line(font, "\u0647\u200D").map(&:id) - [0x20]
+    assert_equal ["x".ord, 0x20, 0x20, 0x1647, 0x20, "y".ord], line(font, "x \u0647\u200D y").map(&:id)
+    assert_equal ["x".ord, 0x20, 0x3647, 0x20, 0x20, "y".ord], line(font, "x \u200D\u0647 y").map(&:id)
+    assert_equal [0x62E, 0x20, 0x36CC, 0x1645].sort, line(font, "\u0645\u06CC\u200C\u062E").map(&:id).sort
+  end
+
   def test_source_script_inference_and_empty_shape
     font = Font.new(GSUB: layout([lookup(1, single(1 => 2)), lookup(1, single(1 => 3))],
       features: {"liga" => [0], "calt" => [1]}, scripts: {"latn" => {nil => [0]}, "kana" => {nil => [1]}}))
