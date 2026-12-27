@@ -68,7 +68,7 @@ module Zaniah
         selection = @owner.selection.range
         paint_selection(bounds, selection, cx) if @owner.instance_variable_get(:@selectable) && !selection.begin.eql?(selection.end)
         @lines.each do |line|
-          para = @owner.paragraph_style_at([line.start, @owner.text.bytesize].min)
+          para = @owner.paragraph_styles.fetch(line.paragraph, {})
           if para[:background]
             if @writing_mode == :vertical_rl
               cx.scene.quad(bounds.x + line.x, bounds.y + line.y, line.height,
@@ -584,7 +584,7 @@ module Zaniah
 
       def paint_list_marker(bounds, line, cx)
         return unless line.first_in_paragraph
-        para = @owner.paragraph_style_at([line.start, @owner.text.bytesize].min)
+        para = @owner.paragraph_styles.fetch(line.paragraph, {})
         marker = case para[:list]
         when :bullet then "•"
         when :ordered then "#{line.paragraph + 1}."
