@@ -64,7 +64,7 @@ jobs:
         with:
           # Performance budgets run on the current supported Ruby; older versions remain in the test matrix.
           ruby-version: '3.4'
-          bundler-cache: true
+      - run: bundle install
       - run: bundle exec rake test:golden
       - name: Verify Vulkan Scene rendering and native IME
         run: |
@@ -90,6 +90,6 @@ jobs:
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: '3.4'
-          bundler-cache: true
+      - run: bundle install
       - run: bundle exec rake rbs
       - run: ruby test/type/check.rb
