@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.6 — 2026-12-28
 
 - Shape Indic and Southeast Asian scripts with OpenType fonts, as on Linux and Windows. Vowel signs of Devanagari, Bengali, Tamil, Khmer, Burmese, Sinhala, Javanese, and about 90 other scripts stand in their places, and conjuncts join. macOS fonts already did this with their own tables.
 - Keep zero-width joiners and nonjoiners with their letters in right-to-left text. An Arabic letter followed by a joiner, as in abbreviations, kept its isolated form.
